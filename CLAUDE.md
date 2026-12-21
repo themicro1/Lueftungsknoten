@@ -40,3 +40,8 @@ g++ -std=gnu++20 -O1 -Wall -I test/fake -I components/luefterknoten \
 ```
 
 Versionsnummer: `firmware/common/basis.yaml` (`version:`), dazu `CHANGELOG.md`.
+
+## Lizenzen
+
+`firmware/` GPL-3.0, `platine/`, `gehaeuse/`, `docs/` und übrige Dateien CC BY-NC-SA 4.0 mit Zusatzerlaubnis
+Selbstkostenpreis (siehe `LICENSE`). Fremdcode nur übernehmen, wenn seine Lizenz dazu passt.

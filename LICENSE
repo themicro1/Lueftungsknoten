@@ -1,0 +1,33 @@
+Lizenzen dieses Repositorys
+===========================
+
+Copyright (c) 2026 themicro1
+
+Das Repository enthält Teile unter verschiedenen Lizenzen:
+
+  firmware/                      GNU General Public License v3.0 (GPL-3.0-only)    firmware/LICENSE
+  platine/                       Creative Commons BY-NC-SA 4.0                       platine/LICENSE
+  gehaeuse/                      Creative Commons BY-NC-SA 4.0                       gehaeuse/LICENSE
+  docs/ und alle übrigen Dateien Creative Commons BY-NC-SA 4.0                       docs/LICENSE
+  (README.md, CHANGELOG.md, CLAUDE.md)
+
+Firmware
+--------
+Die Firmware wird mit ESPHome gebaut. Dessen C++-Laufzeitcode steht unter GPLv3 und ist in jeder fertigen
+Firmware enthalten; die eigene Komponente steht deshalb ebenfalls unter GPL-3.0. Die Nutzung, auch die
+kommerzielle, richtet sich allein nach der GPL-3.0.
+
+Platine, Gehäuse, Dokumentation
+-------------------------------
+CC BY-NC-SA 4.0: Nachbauen, Verändern und Weitergeben ist erlaubt mit Namensnennung, unter gleichen Bedingungen
+und nicht kommerziell.
+
+Zusätzliche Erlaubnis (Selbstkostenpreis): Platinen und Gehäuse nach diesen Unterlagen dürfen hergestellt und
+weitergegeben werden, auch gegen Erstattung der tatsächlichen Kosten (Bauteile, Fertigung, Versand), solange
+dabei kein Gewinn entsteht – z. B. bei einer Sammelbestellung. Jede weitergehende kommerzielle Nutzung nur nach
+vorheriger Absprache.
+
+Haftung
+-------
+Die Platine ist ein Eigenbau ohne Zulassung. Nachbau und Betrieb auf eigene Verantwortung; Arbeiten an Netzteil
+und Erdung nur durch eine Elektrofachkraft.

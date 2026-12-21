@@ -47,4 +47,10 @@ Danach Adresse und Stockwerk in Home Assistant einstellen – Ablauf in [docs/in
 
 ## Lizenz
 
-Noch nicht festgelegt.
+| Teil | Lizenz |
+|---|---|
+| `firmware/` | [GPL-3.0](firmware/LICENSE) (wie der C++-Kern von ESPHome, der in jeder Firmware steckt) |
+| `platine/`, `gehaeuse/`, `docs/` und die übrigen Dateien | [CC BY-NC-SA 4.0](docs/LICENSE) – Namensnennung, nicht kommerziell, Weitergabe unter gleichen Bedingungen |
+
+Platinen und Gehäuse dürfen zusätzlich **zum Selbstkostenpreis** (ohne Gewinn, z. B. Sammelbestellung) hergestellt
+und weitergegeben werden. Weitergehende kommerzielle Nutzung nur nach Absprache. Einzelheiten: [LICENSE](LICENSE).
