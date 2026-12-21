@@ -1,0 +1,497 @@
+# Lüfterknoten – Hardware und Netz, für alle Knoten gleich
+# Hardware: ESP32-C6-WROOM-1-N8, Platine "luefterknoten-steuerung"
+
+substitutions:
+  # Pflicht in der Gerätedatei, hier bewusst ohne Vorgabe (ab 2.9.0):
+  #   geraetetyp: twin | single     Twin = zwei Lüfter, NTC 3/4; Single = ein Lüfter
+  pwm_frequenz: "40kHz"          # Takt der Richtungs-MOSFETs (nur bei drehzahl: pwm wirksam; ab 2.9.0 nur hier)
+  pwm_min: "0.15"                # Mindest-Tastgrad, unter dem der Motor nicht sicher anläuft
+  ntc_b: "3950"                  # MF52D 10K 3950 (B25/50); Molex 2152743607 wäre 3964
+  # Je Gerät in der Gerätedatei überschreibbar (substitutions dort haben Vorrang):
+  drehzahl: "spannung"           # spannung = über die Lüfterspannung (inVENTer, Nacharbeit 7)
+                                 # pwm      = MOSFETs takten (für Lüfter, die PWM vertragen)
+  pwm_spannung: "15.2"           # nur bei drehzahl: pwm – feste Lüfterspannung beim Takten (Nacharbeit 7)
+  # Richtungswechsel der Single-Geräte; ein Twin entscheidet immer für sich. Es gilt die Einstellung des
+  # Koordinators, also für alle Knoten eines Stockwerks gleich lassen:
+  richtungswechsel: "frei"       # frei      = jedes Single für sich, Partner aus der Gegenrichtung je Wechsel neu
+                                 # paare     = feste Paare nach Adresse (1.+2., 3.+4. … Single des Stockwerks)
+                                 # gemeinsam = alle Single-Geräte gleichzeitig
+  wechselschwelle: "1.5"         # K Abfall der Luft hinter dem Speicher = Wechselbedarf 100 % (Startwert, in HA änderbar)
+  # Auslauf vor dem Richtungswechsel (ab 2.9.0): bis 30 % Stärke auslauf_min, darüber gleichmäßig länger
+  # bis auslauf_max bei 100 %; danach 0,5 s Totzeit und Hochlauf
+  auslauf_min: "2s"
+  auslauf_max: "4s"
+  # Außentemperatur und -feuchte kommen ab 2.10.0 nicht mehr über eine Entität, sondern über die Aktion
+  # "aussenluft" (Home Assistant an den Koordinator, der sie am Bus weitergibt; siehe api: unten).
+  # NTC-Abgleich (°C): gehört zum Einbauort, nicht zur Platine. Wird beim ersten Start einer
+  # neuen Platine übernommen; später geänderte Werte aus Home Assistant bleiben auf der Platine.
+  ntc1_abgleich: "0"
+  ntc2_abgleich: "0"
+  ntc3_abgleich: "0"
+  ntc4_abgleich: "0"
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+  name_add_mac_suffix: ${mac_suffix}   # eine Firmware für alle: Name bekommt die letzten 6 Stellen der MAC
+  project:
+    name: eigenbau.luefterknoten
+    version: "2.10.0"
+  includes:
+    - common/thread_diag.h       # Thread-Funkstrecke (bester Nachbar) für die Diagnose
+
+esp32:
+  board: esp32-c6-devkitc-1
+  variant: esp32c6
+  flash_size: 8MB
+  framework:
+    type: esp-idf
+
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [luefterknoten]
+
+logger:
+  hardware_uart: USB_SERIAL_JTAG
+  level: INFO
+
+network:
+  enable_ipv6: true
+
+# Thread (ESPHome erlaubt Thread und WLAN nicht gleichzeitig)
+openthread:
+  device_type: FTD               # netzversorgt -> vollwertiger Router im Mesh
+  tlv: !secret thread_tlv
+
+# Diagnose: Neustartgrund und Laufzeit seit dem Start. Freier Speicher und Schleifenzeit ab 2.9.2 nur alle
+# 15 min (Recorder-Last); das Debug-Log kommt im selben Takt
+debug:
+  update_interval: 15min
+
+# Thread-Diagnose: in Home Assistant und jede Minute im Log (auch ohne Netzverbindung per USB sichtbar)
+text_sensor:
+  - platform: debug
+    reset_reason:
+      name: "Neustartgrund"
+  - platform: openthread_info
+    role:
+      id: thread_rolle
+      name: "Thread Rolle"
+      update_interval: 5s
+    channel:
+      id: thread_kanal
+      name: "Thread Kanal"
+      update_interval: 60s
+    network_name:
+      id: thread_netz
+      name: "Thread Netzwerk"
+      update_interval: 60s
+    ip_address:
+      name: "Thread IP"
+      update_interval: 60s
+
+interval:
+  - interval: 60s
+    then:
+      # Allein in einer eigenen Partition (vom Border Router abgeschnitten): nach 3 min neu anmelden.
+      # Sonst hilft erst der Neustart nach 15 min ohne Home Assistant (api: reboot_timeout).
+      - lambda: |-
+          static uint8_t allein = 0;
+          if (!thread_allein()) {
+            allein = 0;
+          } else if (++allein >= 3) {
+            allein = 0;
+            ESP_LOGW("thread", "Seit 3 min allein in eigener Partition - melde neu an");
+            thread_neu_anmelden();
+          }
+      - lambda: |-
+          // disabled = Thread aus, detached = sucht Netz, child/router = verbunden,
+          // leader ohne Border Router = eigene Partition (vom Rest abgeschnitten)
+          auto nb = thread_nachbar();
+          ESP_LOGI("thread", "Rolle: %s, Netz: %s, Kanal: %s, Home Assistant: %s",
+                   id(thread_rolle).state.c_str(), id(thread_netz).state.c_str(),
+                   id(thread_kanal).state.c_str(), id(api_server).is_connected() ? "verbunden" : "nicht verbunden");
+          ESP_LOGI("thread", "Funk: %d Router-Nachbarn, bester %.0f dBm, Linkqualität %.0f; "
+                   "Wiederholungen %.0f %%, Kanal belegt %.0f %%, Partitionswechsel %.0f",
+                   nb.router, nb.rssi, nb.lq, id(thread_wiederholungen).state, id(thread_kanal_belegt).state,
+                   id(thread_partitionen).state);
+
+api:
+  id: api_server
+  encryption:
+    key: !secret api_key
+  # Werte, die der Knoten nicht selbst misst (ab 2.10.0). Home Assistant (die Lüftungs-Integration oder eine
+  # Automation) ruft sie alle 5 min und bei Änderung auf, z. B. esphome.d_4_lueftung_bb3884_aussenluft.
+  # Ein Wert gilt 30 min; danach rechnet der Knoten ohne ihn (siehe README, "Raumlogik").
+  # Unbekannt: einen Wert außerhalb des gültigen Bereichs senden, z. B. -999.
+  actions:
+    # Außenluft: nur an den Koordinator jedes Busses nötig, er gibt sie im SYNC an alle weiter
+    - action: aussenluft
+      variables:
+        temperatur: float   # °C
+        feuchte: float      # % relative Feuchte (für den Taupunkt außen)
+      then:
+        - lambda: 'id(lk).set_outdoor(temperatur, feuchte);'
+    # Raumwerte für Knoten ohne eigenen Raumsensor (Temperatur und Feuchte möglichst vom selben Gerät)
+    - action: raumwerte
+      variables:
+        temperatur: float
+        feuchte: float
+      then:
+        - lambda: 'id(lk).set_room_values(temperatur, feuchte);'
+    # Jemand im Raum (z. B. Licht an): leiserer Boost, keine langen Phasen, kein Fenstertrocknen
+    - action: anwesenheit
+      variables:
+        anwesend: bool
+      then:
+        - lambda: 'id(lk).set_presence(anwesend);'
+
+ota:
+  - platform: esphome
+    encryption: {}               # nutzt den API-Schlüssel
+
+# ---------------- Busse ----------------
+uart:
+  id: rs485
+  tx_pin: GPIO22
+  rx_pin: GPIO23
+  baud_rate: 9600
+  rx_buffer_size: 512
+
+i2c:
+  id: bus_i2c
+  sda: GPIO6
+  scl: GPIO7
+  frequency: 100kHz              # SPS30 kann max. 100 kHz
+
+# ---------------- Ausgänge ----------------
+output:
+  # U6 (TPS25921) ist nur Hauptschalter und Schutz (Strombegrenzung ~1 A, FLT). Die Richtungs-MOSFETs
+  # Q1–Q4 schalten die Masse des Lüfters und sind über die NOR-Gatter U7/U8 gegeneinander verriegelt.
+  # Mit Spannungssteuerung (luefter_spannung) sind sie im Lauf voll an; ohne werden sie getaktet
+  # (für die inVENTer-Lüfter ungeeignet: deren Eingangskondensator lädt sich immer auf 15 V auf).
+  - platform: gpio
+    id: luefter_versorgung
+    pin: GPIO10                  # FAN_PWM_CTRL -> U6 ENUV
+  # Reihenfolge nicht ändern: je zwei ledc-Kanäle teilen sich einen Timer (gleiche Frequenz)
+  - platform: ledc
+    id: fan1_dir1
+    pin: GPIO18
+    frequency: ${pwm_frequenz}
+    min_power: ${pwm_min}
+    zero_means_zero: true
+  - platform: ledc
+    id: fan1_dir2
+    pin: GPIO19
+    frequency: ${pwm_frequenz}
+    min_power: ${pwm_min}
+    zero_means_zero: true
+  - platform: ledc
+    id: fan2_dir1
+    pin: GPIO20
+    frequency: ${pwm_frequenz}
+    min_power: ${pwm_min}
+    zero_means_zero: true
+  - platform: ledc
+    id: fan2_dir2
+    pin: GPIO21
+    frequency: ${pwm_frequenz}
+    min_power: ${pwm_min}
+    zero_means_zero: true
+  # Drehzahl über die Lüfterspannung (U2, ~7–15,2 V). Umbau, bis zur nächsten Platinenversion:
+  # GPIO5 (Modul-Pad 5) -> 10 kΩ -> Knoten mit 1 µF nach GND -> 1N4148 (Kathode Richtung FB)
+  # -> 22 kΩ -> FB-Pad von R4. GPIO aus -> Diode sperrt -> 15,2 V wie ohne Umbau.
+  - platform: ledc
+    id: luefter_spannung
+    pin:
+      number: GPIO5
+      ignore_strapping_warning: true   # MTDI: nur für SDIO-Download relevant
+    frequency: 20kHz
+
+# ---------------- NTC 1–4 ----------------
+# Immer alle vier eingelesen; beim Single sind NTC 3/4 offen und in Home Assistant ausgeblendet (ab 2.9.0).
+# Abgleich je Fühler über die Zahlen "NTC x Abgleich" in Home Assistant (common/steuerung.yaml).
+# Ab 2.9.2 je Fühler drei Stufen: der Messwert (alle 2 s, Median aus 5, Abgleich; intern), daraus die
+# Steuerung (wie bis 2.9.1 bei Änderung >= 0,2 K, sonst jede Minute; intern, id luefterX_innen/aussen) und
+# getrennt davon Home Assistant (30-s-Mittel, dann bei Änderung >= 0,1 K, sonst alle 5 min). Die Entitäten in
+# Home Assistant ("Lüfter 1 innen" …) behalten Namen und IDs. Die Fühler schwanken mit jeder Phase um mehrere K,
+# deshalb kommt trotz Mittel fast jede halbe Minute ein neuer Wert (~120/h je Fühler, gemessen an D 4);
+# die Auswertung je Phase steht in den Sensoren "WRG Lüfter …" (common/steuerung.yaml).
+sensor:
+  - platform: adc
+    id: ntc1_spannung
+    pin: GPIO0
+    attenuation: 12db
+    update_interval: 2s
+    internal: true
+  - platform: resistance
+    id: ntc1_widerstand
+    sensor: ntc1_spannung
+    configuration: DOWNSTREAM     # NTC liegt zwischen Messpunkt und Masse, 10 kOhm nach 3V3
+    resistor: 10kOhm
+    reference_voltage: 3.3V
+    internal: true
+    filters:
+      - lambda: |-
+          // offener oder kurzgeschlossener Fühler -> ungültig
+          if (x < 200.0f || x > 400000.0f) return NAN;
+          return x;
+  - platform: ntc
+    id: ntc1_temperatur        # Messwert (2 s), nur intern
+    internal: true
+    sensor: ntc1_widerstand
+    calibration:
+      b_constant: ${ntc_b}
+      reference_temperature: 25°C
+      reference_resistance: 10kOhm
+    filters:
+      - median:
+          window_size: 5
+          send_every: 1
+      - lambda: |-
+          float o = id(ntc1_abgleich).state;
+          return std::isnan(o) ? x : x + o;
+  - platform: copy               # an die Steuerung: bei Änderung >= 0,2 K, sonst jede Minute (wie bis 2.9.1)
+    id: luefter1_innen
+    source_id: ntc1_temperatur
+    internal: true
+    filters:
+      - or:
+          - delta: 0.2
+          - throttle: 60s
+  - platform: copy               # an Home Assistant (ab 2.9.3): 5-min-Mittel (2.9.2: 30 s + 0,1 K)
+    source_id: ntc1_temperatur
+    name: "Lüfter 1 innen"
+    filters:
+      - throttle_average: 300s   # schwingt mit jeder Phase um mehrere K: Mittel über ~3 Zyklen
+
+  - platform: adc
+    id: ntc2_spannung
+    pin: GPIO1
+    attenuation: 12db
+    update_interval: 2s
+    internal: true
+  - platform: resistance
+    id: ntc2_widerstand
+    sensor: ntc2_spannung
+    configuration: DOWNSTREAM
+    resistor: 10kOhm
+    reference_voltage: 3.3V
+    internal: true
+    filters:
+      - lambda: |-
+          if (x < 200.0f || x > 400000.0f) return NAN;
+          return x;
+  - platform: ntc
+    id: ntc2_temperatur        # Messwert (2 s), nur intern
+    internal: true
+    sensor: ntc2_widerstand
+    calibration:
+      b_constant: ${ntc_b}
+      reference_temperature: 25°C
+      reference_resistance: 10kOhm
+    filters:
+      - median:
+          window_size: 5
+          send_every: 1
+      - lambda: |-
+          float o = id(ntc2_abgleich).state;
+          return std::isnan(o) ? x : x + o;
+  - platform: copy               # an die Steuerung: bei Änderung >= 0,2 K, sonst jede Minute (wie bis 2.9.1)
+    id: luefter1_aussen
+    source_id: ntc2_temperatur
+    internal: true
+    filters:
+      - or:
+          - delta: 0.2
+          - throttle: 60s
+  - platform: copy               # an Home Assistant (ab 2.9.3): 5-min-Mittel (2.9.2: 30 s + 0,1 K)
+    source_id: ntc2_temperatur
+    name: "Lüfter 1 außen"
+    filters:
+      - throttle_average: 300s   # schwingt mit jeder Phase um mehrere K: Mittel über ~3 Zyklen
+
+  - platform: adc
+    id: ntc3_spannung
+    pin: GPIO2
+    attenuation: 12db
+    update_interval: 2s
+    internal: true
+  - platform: resistance
+    id: ntc3_widerstand
+    sensor: ntc3_spannung
+    configuration: DOWNSTREAM
+    resistor: 10kOhm
+    reference_voltage: 3.3V
+    internal: true
+    filters:
+      - lambda: |-
+          if (x < 200.0f || x > 400000.0f) return NAN;
+          return x;
+  - platform: ntc
+    id: ntc3_temperatur        # Messwert (2 s), nur intern
+    internal: true
+    sensor: ntc3_widerstand
+    calibration:
+      b_constant: ${ntc_b}
+      reference_temperature: 25°C
+      reference_resistance: 10kOhm
+    filters:
+      - median:
+          window_size: 5
+          send_every: 1
+      - lambda: |-
+          float o = id(ntc3_abgleich).state;
+          return std::isnan(o) ? x : x + o;
+  - platform: copy               # an die Steuerung: bei Änderung >= 0,2 K, sonst jede Minute (wie bis 2.9.1)
+    id: luefter2_innen
+    source_id: ntc3_temperatur
+    internal: true
+    filters:
+      - or:
+          - delta: 0.2
+          - throttle: 60s
+  - platform: copy               # an Home Assistant (ab 2.9.3): 5-min-Mittel (2.9.2: 30 s + 0,1 K)
+    source_id: ntc3_temperatur
+    name: "Lüfter 2 innen"
+    internal: ${ (geraetetyp | default('')) | lower != 'twin' }
+    filters:
+      - throttle_average: 300s   # schwingt mit jeder Phase um mehrere K: Mittel über ~3 Zyklen
+
+  - platform: adc
+    id: ntc4_spannung
+    pin: GPIO3
+    attenuation: 12db
+    update_interval: 2s
+    internal: true
+  - platform: resistance
+    id: ntc4_widerstand
+    sensor: ntc4_spannung
+    configuration: DOWNSTREAM
+    resistor: 10kOhm
+    reference_voltage: 3.3V
+    internal: true
+    filters:
+      - lambda: |-
+          if (x < 200.0f || x > 400000.0f) return NAN;
+          return x;
+  - platform: ntc
+    id: ntc4_temperatur        # Messwert (2 s), nur intern
+    internal: true
+    sensor: ntc4_widerstand
+    calibration:
+      b_constant: ${ntc_b}
+      reference_temperature: 25°C
+      reference_resistance: 10kOhm
+    filters:
+      - median:
+          window_size: 5
+          send_every: 1
+      - lambda: |-
+          float o = id(ntc4_abgleich).state;
+          return std::isnan(o) ? x : x + o;
+  - platform: copy               # an die Steuerung: bei Änderung >= 0,2 K, sonst jede Minute (wie bis 2.9.1)
+    id: luefter2_aussen
+    source_id: ntc4_temperatur
+    internal: true
+    filters:
+      - or:
+          - delta: 0.2
+          - throttle: 60s
+  - platform: copy               # an Home Assistant (ab 2.9.3): 5-min-Mittel (2.9.2: 30 s + 0,1 K)
+    source_id: ntc4_temperatur
+    name: "Lüfter 2 außen"
+    internal: ${ (geraetetyp | default('')) | lower != 'twin' }
+    filters:
+      - throttle_average: 300s   # schwingt mit jeder Phase um mehrere K: Mittel über ~3 Zyklen
+
+  # Thread-Funkstrecke. Zähler seit dem Start (intern), daraus Anteile je 5 Minuten.
+  - platform: openthread_info
+    tx_total:
+      id: thread_tx
+      internal: true
+      update_interval: 60s
+    tx_retries:
+      id: thread_tx_wdh
+      internal: true
+      update_interval: 60s
+    tx_err_cca:
+      id: thread_tx_cca
+      internal: true
+      update_interval: 60s
+    partition_id_changes:
+      id: thread_partitionen
+      name: "Thread Partitionswechsel"   # steigt, wenn der Knoten vom Netz abgeschnitten war
+      update_interval: 60s
+    attach_attempts:
+      name: "Thread Anmeldeversuche"
+      update_interval: 60s
+  - platform: template
+    name: "Thread Signal"                # mittlere RSSI des besten Router-Nachbarn bzw. Parents
+    unit_of_measurement: "dBm"
+    device_class: signal_strength
+    state_class: measurement
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: 60s
+    lambda: return thread_nachbar().rssi;
+  - platform: template
+    name: "Thread Linkqualität"          # 3: > 20 dB Reserve, 2: > 10 dB, 1: > 2 dB, 0: darunter
+    state_class: measurement
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: 60s
+    lambda: return thread_nachbar().lq;
+  - platform: template
+    name: "Thread Router-Nachbarn"
+    state_class: measurement
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: 60s
+    lambda: |-
+      int n = thread_nachbar().router;
+      return n < 0 ? NAN : static_cast<float>(n);
+  - platform: template
+    id: thread_wiederholungen
+    name: "Thread Sendewiederholungen"   # Wiederholungen je Sendung, letzte 5 min
+    unit_of_measurement: "%"
+    state_class: measurement
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: 5min
+    lambda: |-
+      static float t0 = NAN, w0 = NAN;
+      float t = id(thread_tx).state, w = id(thread_tx_wdh).state;
+      float dt = t - t0, dw = w - w0;
+      t0 = t;
+      w0 = w;
+      if (std::isnan(dt) || std::isnan(dw) || dt < 20.0f || dw < 0.0f) return NAN;  // zu wenig Verkehr / Neustart
+      return 100.0f * dw / dt;
+  - platform: template
+    id: thread_kanal_belegt
+    name: "Thread Kanal belegt"          # Sendungen, bei denen der Kanal belegt war (CCA), letzte 5 min
+    unit_of_measurement: "%"
+    state_class: measurement
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: 5min
+    lambda: |-
+      static float t0 = NAN, c0 = NAN;
+      float t = id(thread_tx).state, c = id(thread_tx_cca).state;
+      float dt = t - t0, dc = c - c0;
+      t0 = t;
+      c0 = c;
+      if (std::isnan(dt) || std::isnan(dc) || dt < 20.0f || dc < 0.0f) return NAN;
+      return 100.0f * dc / dt;
+
+  # Diagnose (ab 2.9.2 alle 15 min; Freier Speicher und Schleifenzeit folgen dem Takt von debug: oben)
+  - platform: uptime
+    name: "Laufzeit"
+    update_interval: 15min
+  - platform: debug
+    loop_time:
+      name: "Schleifenzeit"
+    free:
+      name: "Freier Speicher"

@@ -1,0 +1,20 @@
+# Secrets – nie einchecken
+secrets.yaml
+**/secrets.yaml
+# ESPHome-Bundles enthalten die secrets.yaml
+*.esphomebundle.tar.gz
+# Build
+.esphome/
+**/.esphome/
+build/
+**/build/
+# Simulation
+firmware/sim
+firmware/misch
+firmware/test/ALT/
+*.o
+__pycache__/
+# KiCad
+*.kicad_prl
+*-backups/
+fp-info-cache

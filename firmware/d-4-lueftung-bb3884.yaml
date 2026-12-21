@@ -1,0 +1,9 @@
+# Beispiel-Gerätedatei D 4 (Twin, SHT45 am Gehäuse) – ab Firmware 2.9.0
+substitutions:
+  name: d-4-lueftung-bb3884
+  friendly_name: D 4 Lüftung bb3884
+  mac_suffix: "false"
+  geraetetyp: twin
+packages:
+  projekt: !include lueftung.yaml
+  sht45: !include common/sensor-sht45.yaml

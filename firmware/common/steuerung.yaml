@@ -1,0 +1,967 @@
+# Lüfterknoten – Steuerung, Gerätekonfiguration und Bedienung in Home Assistant
+#
+# Gerätekonfiguration (Kategorie "Konfiguration" auf der Geräteseite in Home Assistant):
+#   Adresse, Stockwerk, Richtungstausch, NTC-Abgleich. Der Gerätetyp steht ab 2.9.0 in der Gerätedatei
+#   (geraetetyp: twin | single), der PWM-Takt in common/basis.yaml (pwm_frequenz).
+#   Einmal einstellen; die Werte liegen im Flash des Knotens und überstehen Neustart und OTA.
+#   Solange "Adresse" 0 ist, bleibt der Knoten am Bus still und die Lüfter aus.
+
+esphome:
+  on_boot:
+    priority: -100
+    then:
+      # gespeicherte Werte an die Steuerung übergeben, Adresse zuletzt
+      - lambda: |-
+          id(lk).set_floor(id(stockwerk).active_index().value_or(0));
+          id(lk).set_dir_swap(0, id(tausch_1).state);
+          id(lk).set_dir_swap(1, id(tausch_2).state);
+          id(lk).set_node_mode(id(betriebsart).active_index().value_or(0));
+          id(lk).set_manual_dir(id(richtung_manuell).active_index().value_or(0));
+          id(lk).set_manual_speed(id(staerke_manuell).state);
+          float a = id(adresse).state;
+          id(lk).set_address(std::isnan(a) ? 0 : static_cast<uint8_t>(a));
+      - lambda: |-
+          id(lk).set_min_voltage(id(spannung_min).state);
+          id(lk).set_min_voltage_level(id(staerke_min).state);
+          id(lk).set_threshold(id(wechselschwelle).state);
+          id(lk).set_boost_speed(id(boost_staerke).state);
+          id(lk).set_min_speed(id(mindeststaerke).state);
+          id(lk).set_dry_speed(id(entfeuchten_staerke).state);
+          id(lk).set_turbo_speed(id(turbo_staerke).state);
+          id(lk).set_min_reason(id(mindeststaerke_grund).state);
+          id(lk).set_defrost_interval(id(abtau_abstand).state);
+          id(lk).set_defrost_below(id(abtau_grenze).state);
+          id(lk).set_defrost_speed(id(abtau_staerke).state);
+          id(lk).set_defrost_enabled(id(abtauen).state);
+          id(lk).set_defrost_max_interval(id(abtau_spaetestens).state);
+          id(lk).set_defrost_flow_below(id(abtau_luftstrom).state);
+          id(lk).set_defrost_by_flow(id(abtauen_luftstrom).state);
+
+luefterknoten:
+  id: lk
+  uart_id: rs485
+  device_type: ${geraetetyp}   # twin | single – Pflicht in der Gerätedatei (ab 2.9.0)
+  de_pin:
+    number: GPIO15             # RS485_DE (Strapping-Pin, auf der Platine ohne Pull-down)
+    ignore_strapping_warning: true
+  supply_output: luefter_versorgung
+  fault_pin: GPIO11           # FLT von U6, Pull-up R20 auf der Platine
+  fan1:
+    dir1: fan1_dir1
+    dir2: fan1_dir2
+    inner_temperature: luefter1_innen
+    outer_temperature: luefter1_aussen
+  fan2:
+    dir1: fan2_dir1
+    dir2: fan2_dir2
+    inner_temperature: luefter2_innen
+    outer_temperature: luefter2_aussen
+  twin_fan_flow: 50          # % eines Single-Geräts je Twin-Lüfter (beide zusammen ~ ein Single)
+  default_speed: 40
+  # Richtungswechsel nach Wechselbedarf je Lüfter (Erklärung in README.md, "Richtungswechsel")
+  pairing: ${richtungswechsel}  # frei | paare | gemeinsam (Vorgabe in basis.yaml)
+  adaptive: true            # false: fester Takt fixed_period, Temperaturen werden nicht ausgewertet
+  fixed_period: 70s         # Takt ohne verwertbare Temperaturen
+  min_period: 45s           # frühester Wechsel
+  max_period: 120s          # spätester Wechsel ("muss")
+  threshold: ${wechselschwelle}  # K Abfall der austretenden Luft = 100 % (im Betrieb: "Wechselschwelle" in HA)
+  min_delta: 3.0            # K innen/außen, darunter lohnt die Auswertung nicht -> fester Takt
+  stop_time: ${auslauf_min}       # Auslauf vor dem Richtungswechsel bis 30 % Stärke ...
+  stop_time_max: ${auslauf_max}   # ... und bei 100 % (dazwischen gleichmäßig; ab 2.9.0)
+  dead_time: 500ms
+  ramp_rate: 20             # %/s Hochlauf
+  compensation_max: 80      # Ausgleich hebt andere Lüfter höchstens bis hierhin an
+  fallback_speed: 30        # Notbetrieb ohne andere Knoten (nur Automatik, "Manuell" gilt immer)
+  fault_retry: 60s
+  identify_speed: 80        # "Erkennen": so stark ...
+  identify_duration: 15s    # ... und so lange Zuluft
+  boost_max_duration: 8h    # "Boost" endet spätestens dann von selbst (0s = nie)
+  speed_control: ${drehzahl}  # spannung | pwm (Vorgabe in basis.yaml, je Gerät änderbar)
+  pwm_frequency: ${pwm_frequenz}  # nur für die Diagnose "Konfiguration" (Takt steht an den ledc-Ausgängen)
+  voltage_control:          # Lüfterspannung über U2 einstellbar (Umbau siehe basis.yaml)
+    output: luefter_spannung
+    min_voltage: 7.5        # Mindestspannung; 100 % = 15,2 V (Original-Steuerung 7,5/10/15 V)
+    min_voltage_level: 20   # ab dieser Stärke steigt die Spannung, darunter bleibt die Mindestspannung
+    pwm_voltage: ${pwm_spannung}  # nur bei drehzahl: pwm
+    r_bottom: 10kOhm        # R4 (bleibt)
+    r_inject: 32kOhm        # 10 kΩ (Filter) + 22 kΩ
+    diode: true             # 1N4148, Kathode Richtung FB
+    diode_vf: 0.45          # 1N4148: Flussspannung bei 50 µA ...
+    diode_n: 1.75           # ... und Emissionskoeffizient (Prototyp: Abweichung ≤ 0,16 V)
+    # Variante ohne Diode: R4 auf 12 kΩ tauschen, 47 kΩ statt 22 kΩ ->
+    #   r_bottom: 12kOhm, r_inject: 57kOhm, diode: false
+
+# ---------------- Gerätekonfiguration (einmalig) ----------------
+number:
+  - platform: template
+    id: adresse
+    name: "Adresse"
+    icon: mdi:numeric
+    entity_category: config
+    mode: box
+    min_value: 0
+    max_value: 14
+    step: 1
+    initial_value: 0
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: |-
+          id(lk).set_address(std::isnan(x) ? 0 : static_cast<uint8_t>(x));
+
+  - platform: template
+    id: ntc1_abgleich
+    name: "NTC 1 Abgleich"
+    icon: mdi:thermometer-check
+    entity_category: config
+    unit_of_measurement: "°C"
+    mode: box
+    min_value: -5
+    max_value: 5
+    step: 0.1
+    initial_value: ${ntc1_abgleich}
+    optimistic: true
+    restore_value: true
+  - platform: template
+    id: ntc2_abgleich
+    name: "NTC 2 Abgleich"
+    icon: mdi:thermometer-check
+    entity_category: config
+    unit_of_measurement: "°C"
+    mode: box
+    min_value: -5
+    max_value: 5
+    step: 0.1
+    initial_value: ${ntc2_abgleich}
+    optimistic: true
+    restore_value: true
+  - platform: template
+    id: ntc3_abgleich
+    name: "NTC 3 Abgleich"
+    icon: mdi:thermometer-check
+    entity_category: config
+    internal: ${ (geraetetyp | default('')) | lower != 'twin' }
+    unit_of_measurement: "°C"
+    mode: box
+    min_value: -5
+    max_value: 5
+    step: 0.1
+    initial_value: ${ntc3_abgleich}
+    optimistic: true
+    restore_value: true
+  - platform: template
+    id: ntc4_abgleich
+    name: "NTC 4 Abgleich"
+    icon: mdi:thermometer-check
+    entity_category: config
+    internal: ${ (geraetetyp | default('')) | lower != 'twin' }
+    unit_of_measurement: "°C"
+    mode: box
+    min_value: -5
+    max_value: 5
+    step: 0.1
+    initial_value: ${ntc4_abgleich}
+    optimistic: true
+    restore_value: true
+
+  # Der PWM-Takt der Richtungs-MOSFETs ist ab 2.9.0 fest (pwm_frequenz in common/basis.yaml bzw. der
+  # Gerätedatei). Die Lüfterelektronik verträgt lange Aus-Pausen schlecht (Prototyp mit 100 Hz: 95 % läuft,
+  # 80 % nicht).
+
+  # Abfall der Luft hinter dem Speicher, der 100 % Wechselbedarf entspricht. Kleiner = kürzere Phasen.
+  - platform: template
+    id: wechselschwelle
+    name: "Wechselschwelle"
+    icon: mdi:swap-horizontal-circle-outline
+    entity_category: config
+    unit_of_measurement: "K"
+    mode: box
+    min_value: 0.3
+    max_value: 5
+    step: 0.1
+    initial_value: ${wechselschwelle}
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: id(lk).set_threshold(x);
+
+  # Die beiden folgenden nur bei Drehzahl über die Spannung in Home Assistant sichtbar
+  # (bei drehzahl: pwm gilt die feste pwm_spannung).
+  - platform: template
+    id: spannung_min
+    name: "Lüfterspannung minimal"
+    icon: mdi:flash-outline
+    entity_category: config
+    internal: ${ drehzahl | lower == 'pwm' }
+    unit_of_measurement: "V"
+    mode: box
+    min_value: 5
+    max_value: 14
+    step: 0.1
+    initial_value: 7.5
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: id(lk).set_min_voltage(x);
+  - platform: template
+    id: staerke_min
+    name: "Stärke bei Mindestspannung"
+    icon: mdi:fan-chevron-down
+    entity_category: config
+    internal: ${ drehzahl | lower == 'pwm' }
+    unit_of_measurement: "%"
+    mode: box
+    min_value: 0
+    max_value: 90
+    step: 1
+    initial_value: 20
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: id(lk).set_min_voltage_level(x);
+
+  # ---------------- Bedienung ----------------
+  - platform: template
+    id: staerke_manuell
+    name: "Stärke manuell"
+    icon: mdi:fan
+    unit_of_measurement: "%"
+    min_value: 0
+    max_value: 100
+    step: 5
+    initial_value: 40
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: id(lk).set_manual_speed(x);
+  - platform: template
+    name: "Stärke Stockwerk"
+    icon: mdi:fan-auto
+    unit_of_measurement: "%"
+    min_value: 0
+    max_value: 100
+    step: 5
+    update_interval: 15s
+    lambda: return id(lk).get_floor_speed();
+    set_action:
+      - lambda: id(lk).set_floor_speed(x);
+  # Stärke, solange "Boost" an ist (eine höhere eigene Stärke bleibt)
+  - platform: template
+    id: boost_staerke
+    name: "Boost-Stärke"
+    icon: mdi:fan-chevron-up
+    unit_of_measurement: "%"
+    min_value: 20
+    max_value: 100
+    step: 5
+    initial_value: 75
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: id(lk).set_boost_speed(x);
+  # Stärken der manuellen Betriebsarten "Entfeuchten" und "Turbo entfeuchten" (ab 2.8.0): Wechselbetrieb mit
+  # langen Phasen (120 s) – die Abluft wärmt den Speicher durch und trägt mehr Feuchte hinaus.
+  - platform: template
+    id: entfeuchten_staerke
+    name: "Entfeuchten-Stärke"
+    icon: mdi:water-minus
+    entity_category: config
+    unit_of_measurement: "%"
+    min_value: 10
+    max_value: 100
+    step: 5
+    initial_value: 70
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: id(lk).set_dry_speed(x);
+  - platform: template
+    id: turbo_staerke
+    name: "Turbo-Stärke"
+    icon: mdi:water-minus-outline
+    entity_category: config
+    unit_of_measurement: "%"
+    min_value: 10
+    max_value: 100
+    step: 5
+    initial_value: 100
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: id(lk).set_turbo_speed(x);
+  # Mindeststärke (z.B. gegen Beschlag, von Home Assistant gesetzt): gilt in "Manuell" und "Automatik".
+  # Automatik darunter: Stockwerk-Stärke wie gehabt. Darüber: Wechselbetrieb mit der Mindeststärke. 0 = aus.
+  - platform: template
+    id: mindeststaerke
+    name: "Mindeststärke"
+    icon: mdi:fan-plus
+    unit_of_measurement: "%"
+    min_value: 0
+    max_value: 100
+    step: 5
+    initial_value: 0
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: id(lk).set_min_speed(x);
+      # aus: Grund löschen, damit er beim nächsten Mal nicht veraltet im Zustand steht
+      - if:
+          condition:
+            lambda: 'return x < 0.5f && !id(mindeststaerke_grund).state.empty();'
+          then:
+            - text.set:
+                id: mindeststaerke_grund
+                value: ""
+
+  # ---------------- Abtauen der Außenhaube (siehe README.md, "Abtauen") ----------------
+  # Bei Frost nach jeweils "Abtauen alle" Minuten Betrieb alle Lüfter Abluft mit mindestens "Abtau-Stärke",
+  # bis die Fühler außen warm sind (2–10 min). Frost: Außentemperatur aus Home Assistant unter "Abtauen unter".
+  # Mit "Abtauen nach Luftstrom" (ab 2.7.0) taut er ab, sobald der Luftstrom unter "Abtauen unter Luftstrom"
+  # fällt, spätestens nach "Abtauen spätestens alle"; "Abtauen alle" gilt dann nur, solange es keinen
+  # Luftstrom-Wert gibt (nach dem Start, nach einem Wechsel der Stärke bei schon schwächerem Luftstrom,
+  # feste Richtung).
+  - platform: template
+    id: abtau_abstand
+    name: "Abtauen alle"
+    icon: mdi:timer-cog-outline
+    entity_category: config
+    unit_of_measurement: "min"
+    min_value: 10
+    max_value: 180
+    step: 5
+    initial_value: 30
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: id(lk).set_defrost_interval(x);
+  - platform: template
+    id: abtau_grenze
+    name: "Abtauen unter"
+    icon: mdi:snowflake-thermometer
+    entity_category: config
+    device_class: temperature
+    unit_of_measurement: "°C"
+    min_value: -10
+    max_value: 5
+    step: 0.5
+    initial_value: 1
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: id(lk).set_defrost_below(x);
+  - platform: template
+    id: abtau_staerke
+    name: "Abtau-Stärke"
+    icon: mdi:snowflake-melt
+    entity_category: config
+    unit_of_measurement: "%"
+    min_value: 30
+    max_value: 100
+    step: 5
+    initial_value: 60
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: id(lk).set_defrost_speed(x);
+  - platform: template
+    id: abtau_spaetestens
+    name: "Abtauen spätestens alle"
+    icon: mdi:timer-alert-outline
+    entity_category: config
+    unit_of_measurement: "min"
+    min_value: 30
+    max_value: 480
+    step: 10
+    initial_value: 120
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: id(lk).set_defrost_max_interval(x);
+  - platform: template
+    id: abtau_luftstrom
+    name: "Abtauen unter Luftstrom"
+    icon: mdi:weather-windy
+    entity_category: config
+    unit_of_measurement: "%"
+    min_value: 30
+    max_value: 95
+    step: 5
+    initial_value: 70
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: id(lk).set_defrost_flow_below(x);
+
+select:
+  - platform: template
+    id: stockwerk
+    name: "Stockwerk"
+    icon: mdi:home-floor-0
+    entity_category: config
+    options:
+      - "Unten"
+      - "Oben"
+    initial_option: "Unten"
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: id(lk).set_floor(i);
+  # Gerätetyp: ab 2.9.0 fest in der Gerätedatei (geraetetyp: twin | single), nicht mehr in Home Assistant
+
+  # ---------------- Bedienung ----------------
+  - platform: template
+    id: betriebsart
+    name: "Betriebsart"
+    icon: mdi:fan
+    options:
+      - "Automatik"
+      - "Manuell"
+      - "Aus"
+      - "Entfeuchten"            # ab 2.8.0: Wechselbetrieb, lange Phasen, "Entfeuchten-Stärke"
+      - "Turbo entfeuchten"      # ab 2.8.0: dasselbe mit "Turbo-Stärke"
+    initial_option: "Automatik"
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: id(lk).set_node_mode(i);
+  - platform: template
+    id: richtung_manuell
+    name: "Richtung manuell"
+    icon: mdi:swap-horizontal
+    options:
+      - "Wechselbetrieb"         # wie Automatik, nur mit eigener Stärke
+      - "Zuluft"                 # dauerhaft rein (Twin: beide Lüfter)
+      - "Abluft"                 # dauerhaft raus (Twin: beide Lüfter)
+    initial_option: "Wechselbetrieb"
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: id(lk).set_manual_dir(i);
+
+# Lüfter-Entität für Home Assistant ("Raumklima"), heißt wie das Gerät. Bedient Betriebsart, Richtung und
+# "Stärke manuell" (siehe components/luefterknoten/luefter_fan.h); zeigt die Stärke, die gerade läuft.
+fan:
+  - platform: luefterknoten
+    name: None
+    betriebsart: betriebsart
+    richtung: richtung_manuell
+    staerke: staerke_manuell
+
+switch:
+  - platform: template
+    id: tausch_1
+    name: "Lüfter 1 Richtung tauschen"
+    icon: mdi:swap-horizontal-bold
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: id(lk).set_dir_swap(0, true);
+    on_turn_off:
+      - lambda: id(lk).set_dir_swap(0, false);
+  - platform: template
+    id: tausch_2
+    name: "Lüfter 2 Richtung tauschen"
+    icon: mdi:swap-horizontal-bold
+    entity_category: config
+    internal: ${ (geraetetyp | default('')) | lower != 'twin' }
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: id(lk).set_dir_swap(1, true);
+    on_turn_off:
+      - lambda: id(lk).set_dir_swap(1, false);
+
+  # Boost überlagert Betriebsart und Richtung: Wechselbetrieb mit mindestens "Boost-Stärke" ("Aus" bleibt aus).
+  # Übersteht einen Neustart des Knotens und endet spätestens nach boost_max_duration von selbst.
+  - platform: template
+    id: boost
+    name: "Boost"
+    icon: mdi:fan-chevron-up
+    restore_mode: RESTORE_DEFAULT_OFF
+    lambda: return id(lk).is_boost();
+    turn_on_action:
+      - lambda: id(lk).set_boost(true);
+    turn_off_action:
+      - lambda: id(lk).set_boost(false);
+  # Lange Phasen (Entfeuchten): Wechsel erst nach max_period. Gehört zum Boost und endet mit ihm.
+  - platform: template
+    id: lange_phasen
+    name: "Lange Phasen"
+    icon: mdi:timer-sand
+    restore_mode: RESTORE_DEFAULT_OFF
+    lambda: return id(lk).is_long_phases();
+    turn_on_action:
+      - lambda: id(lk).set_long_phases(true);
+    turn_off_action:
+      - lambda: id(lk).set_long_phases(false);
+  # Abtauen der Außenhaube bei Frost (je Gerät einschalten, wo feuchte Abluft die Haube vereisen kann)
+  - platform: template
+    id: abtauen
+    name: "Abtauen bei Frost"
+    icon: mdi:snowflake-melt
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: id(lk).set_defrost_enabled(true);
+    on_turn_off:
+      - lambda: id(lk).set_defrost_enabled(false);
+  # Abtauen nach Luftstrom statt nach festem Abstand (ab 2.7.0); wirkt nur mit "Abtauen bei Frost"
+  - platform: template
+    id: abtauen_luftstrom
+    name: "Abtauen nach Luftstrom"
+    icon: mdi:weather-windy
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: id(lk).set_defrost_by_flow(true);
+    on_turn_off:
+      - lambda: id(lk).set_defrost_by_flow(false);
+
+button:
+  - platform: template
+    name: "Erkennen"
+    icon: mdi:fan-alert
+    entity_category: config
+    on_press:
+      - lambda: id(lk).identify();
+  # einmal abtauen, auch ohne Frost und ohne "Abtauen bei Frost"
+  - platform: template
+    name: "Jetzt abtauen"
+    icon: mdi:snowflake-melt
+    on_press:
+      - lambda: id(lk).defrost_now();
+  - platform: restart
+    name: "Neustart"
+
+# ---------------- Status ----------------
+sensor:
+  - platform: template
+    name: "Lüfterstärke aktuell"
+    icon: mdi:fan
+    unit_of_measurement: "%"
+    accuracy_decimals: 0
+    update_interval: 2s
+    # ab 2.9.3 die Sollstärke, die der Knoten fährt (Boost, Mindeststärke, Abtauen eingerechnet), ohne Auslauf,
+    # Stillstand und Anlauf beim Richtungswechsel (bis 2.9.2 die Ausgangsstärke: 40 -> 0 -> 40 % je Phase)
+    lambda: return id(lk).get_run_speed();
+    filters:
+      - delta: 1          # nur bei Änderung >= 1 Prozentpunkt
+  - platform: template
+    name: "Lüfterspannung"
+    icon: mdi:flash
+    unit_of_measurement: "V"
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    update_interval: 2s
+    lambda: return id(lk).get_fan_voltage();
+    filters:
+      - delta: 1%         # ab 2.9.2: nur bei Änderung >= 1 % (bis 2.9.1 0,1 V)
+  - platform: template
+    name: "Luftbilanz Stockwerk"
+    icon: mdi:scale-balance
+    unit_of_measurement: "%"     # + = mehr Zuluft, in % eines Single-Geräts
+    accuracy_decimals: 0
+    update_interval: 10s
+    filters:
+      - delta: 1
+    lambda: |-
+      if (!id(lk).is_configured()) return NAN;
+      return id(lk).get_balance();
+  - platform: template
+    name: "Teilnehmer am Bus"
+    icon: mdi:lan
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: 10s
+    lambda: return id(lk).get_member_count();
+    filters:
+      - delta: 0.5
+  # Phasendauer ab 2.9.2 nur intern (zählte alle 30 s hoch, ~120 Meldungen/h); die Dauer jeder Phase steht in
+  # "Letzte Phase". In Home Assistant bleibt die Entität als "nicht mehr bereitgestellt" stehen (löschbar).
+  - platform: template
+    name: "Phasendauer"
+    internal: true
+    icon: mdi:timer-outline
+    unit_of_measurement: "s"
+    accuracy_decimals: 0
+    update_interval: 30s
+    lambda: return id(lk).get_phase_seconds();
+  # Für Auswertungen und Grafiken: ein Wert je Richtungswechsel, gemessen von Beginn zu Beginn (samt
+  # Umschaltpause, wie der Koordinator taktet). Phase = eine Richtung, Zyklus = Zuluft + Abluft (die letzten
+  # beiden Phasen). Feste Richtung von Hand, Abtauen und Erkennen zählen nicht mit (Wert bleibt stehen);
+  # unbekannt, solange die Lüfter stehen (Aus, Lüfterfehler).
+  - platform: template
+    name: "Letzte Phase"
+    icon: mdi:timer-check-outline
+    device_class: duration
+    state_class: measurement
+    unit_of_measurement: "s"
+    accuracy_decimals: 0
+    update_interval: 1s
+    lambda: |-
+      static uint32_t seen = 0;
+      uint32_t seq = id(lk).get_last_phase_seq();
+      if (seq == seen) return {};
+      seen = seq;
+      return id(lk).get_last_phase();
+  - platform: template
+    name: "Letzter Zyklus"
+    icon: mdi:sync
+    device_class: duration
+    state_class: measurement
+    unit_of_measurement: "s"
+    accuracy_decimals: 0
+    update_interval: 1s
+    lambda: |-
+      static uint32_t seen = 0;
+      uint32_t seq = id(lk).get_last_cycle_seq();
+      if (seq == seen) return {};
+      seen = seq;
+      return id(lk).get_last_cycle();
+  # Dauer des letzten Abtauens; 600 s = Höchstdauer: die Wärme kam nicht durch (Außenhaube vereist/zugesetzt?)
+  - platform: template
+    name: "Letztes Abtauen"
+    icon: mdi:snowflake-check
+    device_class: duration
+    state_class: measurement
+    unit_of_measurement: "s"
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: 2s
+    lambda: |-
+      static uint32_t seen = 0;
+      uint32_t seq = id(lk).get_last_defrost_seq();
+      if (seq == seen) return {};
+      seen = seq;
+      return id(lk).get_last_defrost();
+  # Luftstrom durch die Außenhaube in % des Bezugs (ab 2.7.0): wie schnell der Fühler außen in der Abluft warm
+  # wird, verglichen mit dem besten Wert seit dem letzten Abtauen bei gleicher Stärke. 100 % = Haube frei,
+  # sinkt, wenn die Haube vereist. Ein Wert je Abluftphase; unbekannt, solange der Bezug gemessen wird
+  # (nach Abtauen, Start oder einer anderen Stärke einige Minuten) oder in fester Richtung.
+  - platform: template
+    name: "Luftstrom"
+    icon: mdi:weather-windy
+    state_class: measurement
+    unit_of_measurement: "%"
+    accuracy_decimals: 0
+    update_interval: 2s
+    lambda: |-
+      static uint32_t seen = 0;
+      uint32_t seq = id(lk).get_airflow_seq();
+      if (seq == seen) return {};
+      seen = seq;
+      return id(lk).get_airflow();
+  # Leistungsbewertung (ab 2.9.2, Meldungen ab 2.9.3). "letzte Phase" = Wärmebereitstellungsgrad der letzten
+  # vollen Zuluftphase im Wechselbetrieb (feste Richtung, Abtauen, Erkennen zählen nicht), je Lüfter einmal am Ende
+  # der Zuluftphase: (Zuluft - Außenluft) / (Raum - Außenluft), aus den Fühlermitteln im Sekundentakt. Raum =
+  # Raumtemperatur des Knotens (SHT45/SCD41-Paket) oder aus Home Assistant (common/raumtemperatur-ha.yaml), gemittelt
+  # über die Zuluftphase und die Abluftphase davor; ohne sie, bei weniger als 3 K Raum/außen (min_delta) oder
+  # außerhalb 0–105 % unbekannt.
+  # Zuluft, Außenluft, Abluft: 5-min-Mittel (nach Dauer gewichtet) über die in den 5 min ausgewerteten Zuluftphasen.
+  # Abluft = die Bezugstemperatur Raum, wie im Grad verwendet (bis 2.9.2: Fühler innen in der Abluftphase, der die
+  # Raumluft nicht erreicht, D 4 ~18 statt ~20,5 °C). Ohne ausgewertete Phase in den 5 min keine neue Meldung.
+  # Tagesmittel: gleitend über 24 h (96 × 15 min), nach Phasendauer gewichtet, nur eingeschwungener Wechselbetrieb
+  # (ab 20 min nach Start, Abtauen, fester Richtung oder Aus); gemeldet alle 15 min, für beide Lüfter gleich erst ab
+  # 30 min eingeschwungenem Betrieb in den 24 h.
+  - platform: template
+    name: "WRG Lüfter 1 letzte Phase"
+    icon: mdi:heat-wave
+    state_class: measurement
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+    update_interval: 1s
+    lambda: |-
+      static uint32_t seen = 0;
+      if (id(lk).get_wrg_eta_seq(0) == seen) return {};
+      seen = id(lk).get_wrg_eta_seq(0);
+      return id(lk).get_wrg_eta(0);
+  - platform: template
+    name: "WRG Lüfter 1 Zuluft"
+    icon: mdi:thermometer-chevron-down
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    update_interval: 1s
+    lambda: |-
+      static uint32_t seen = 0;
+      if (id(lk).get_wrg_avg_seq() == seen) return {};
+      seen = id(lk).get_wrg_avg_seq();
+      return id(lk).get_wrg_supply(0);
+  - platform: template
+    name: "WRG Lüfter 1 Abluft"
+    icon: mdi:thermometer-chevron-up
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    update_interval: 1s
+    lambda: |-
+      static uint32_t seen = 0;
+      if (id(lk).get_wrg_avg_seq() == seen) return {};
+      seen = id(lk).get_wrg_avg_seq();
+      return id(lk).get_wrg_exhaust(0);
+  - platform: template
+    name: "WRG Lüfter 1 Außenluft"
+    icon: mdi:thermometer
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    update_interval: 1s
+    lambda: |-
+      static uint32_t seen = 0;
+      if (id(lk).get_wrg_avg_seq() == seen) return {};
+      seen = id(lk).get_wrg_avg_seq();
+      return id(lk).get_wrg_outdoor(0);
+  - platform: template
+    name: "WRG Lüfter 1 Tagesmittel"
+    icon: mdi:heat-wave
+    state_class: measurement
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+    update_interval: 1s
+    lambda: |-
+      static uint32_t seen = 0;
+      if (id(lk).get_wrg_day_seq() == seen) return {};
+      seen = id(lk).get_wrg_day_seq();
+      return id(lk).get_wrg_day(0);
+  - platform: template
+    name: "WRG Lüfter 2 letzte Phase"
+    internal: ${ (geraetetyp | default('')) | lower != 'twin' }
+    icon: mdi:heat-wave
+    state_class: measurement
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+    update_interval: 1s
+    lambda: |-
+      static uint32_t seen = 0;
+      if (id(lk).get_wrg_eta_seq(1) == seen) return {};
+      seen = id(lk).get_wrg_eta_seq(1);
+      return id(lk).get_wrg_eta(1);
+  - platform: template
+    name: "WRG Lüfter 2 Zuluft"
+    internal: ${ (geraetetyp | default('')) | lower != 'twin' }
+    icon: mdi:thermometer-chevron-down
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    update_interval: 1s
+    lambda: |-
+      static uint32_t seen = 0;
+      if (id(lk).get_wrg_avg_seq() == seen) return {};
+      seen = id(lk).get_wrg_avg_seq();
+      return id(lk).get_wrg_supply(1);
+  - platform: template
+    name: "WRG Lüfter 2 Abluft"
+    internal: ${ (geraetetyp | default('')) | lower != 'twin' }
+    icon: mdi:thermometer-chevron-up
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    update_interval: 1s
+    lambda: |-
+      static uint32_t seen = 0;
+      if (id(lk).get_wrg_avg_seq() == seen) return {};
+      seen = id(lk).get_wrg_avg_seq();
+      return id(lk).get_wrg_exhaust(1);
+  - platform: template
+    name: "WRG Lüfter 2 Außenluft"
+    internal: ${ (geraetetyp | default('')) | lower != 'twin' }
+    icon: mdi:thermometer
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    update_interval: 1s
+    lambda: |-
+      static uint32_t seen = 0;
+      if (id(lk).get_wrg_avg_seq() == seen) return {};
+      seen = id(lk).get_wrg_avg_seq();
+      return id(lk).get_wrg_outdoor(1);
+  - platform: template
+    name: "WRG Lüfter 2 Tagesmittel"
+    internal: ${ (geraetetyp | default('')) | lower != 'twin' }
+    icon: mdi:heat-wave
+    state_class: measurement
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+    update_interval: 1s
+    lambda: |-
+      static uint32_t seen = 0;
+      if (id(lk).get_wrg_day_seq() == seen) return {};
+      seen = id(lk).get_wrg_day_seq();
+      return id(lk).get_wrg_day(1);
+  # 0 % direkt nach dem Wechsel, 100 % = Speicher am Ende ("kann"), 200 % = "muss". Ab 2.9.2 höchstens ein
+  # Wert je Minute (bis 2.9.1 zusätzlich bei jeder Änderung >= 10 %)
+  - platform: template
+    name: "Wechselbedarf"
+    icon: mdi:swap-horizontal
+    unit_of_measurement: "%"
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: return id(lk).get_switch_need();
+    filters:
+      - throttle: 60s
+
+# Grund der Mindeststärke (ab 2.7.1): setzt die Automation, die die Mindeststärke setzt (z.B. "Beschlagschutz",
+# "Fenster trocknen"); steht dann im Zustand statt "Mindeststärke". Mindeststärke 0 löscht ihn.
+text:
+  - platform: template
+    id: mindeststaerke_grund
+    name: "Mindeststärke Grund"
+    icon: mdi:comment-question-outline
+    mode: text
+    max_length: 32
+    optimistic: true
+    restore_value: true
+    initial_value: ""
+    on_value:
+      - lambda: id(lk).set_min_reason(x);
+
+text_sensor:
+  - platform: template
+    name: "Gerät"
+    icon: mdi:information-outline
+    entity_category: diagnostic
+    update_interval: 10s
+    lambda: |-
+      static std::string last;
+      std::string v = id(lk).get_info();
+      if (v == last) return {};
+      last = v;
+      return v;
+  - platform: template
+    name: "Hostname"
+    icon: mdi:identifier
+    entity_category: diagnostic
+    update_interval: 60s
+    # für OTA: esphome upload ... --device <Hostname>.local
+    lambda: |-
+      static std::string last;
+      std::string v = App.get_name().str();
+      if (v == last) return {};
+      last = v;
+      return v;
+  - platform: template
+    name: "Busrolle"
+    icon: mdi:lan-connect
+    entity_category: diagnostic
+    update_interval: 5s
+    lambda: |-
+      static std::string last;
+      std::string v = id(lk).get_role_name();
+      if (v == last) return {};
+      last = v;
+      return v;
+  # Ist-Zustand: Aus / Lüfterfehler / Erkennen / Abtauen / Zuluft / Abluft / Entfeuchten (manuell) / Turbo
+  # entfeuchten / Entfeuchten (Wechselbetrieb mit langen Phasen, Schalter "Lange Phasen") / Boost /
+  # Mindeststärke (oder deren Grund aus "Mindeststärke Grund") / Automatik /
+  # Wechselbetrieb / Stillstand / nicht eingerichtet
+  - platform: template
+    name: "Zustand"
+    icon: mdi:state-machine
+    update_interval: 1s
+    lambda: |-
+      static std::string last;
+      std::string v = id(lk).get_state_name();
+      if (v == last) return {};
+      last = v;
+      return v;
+  # Anlass des letzten Abtauens (ab 2.7.0): Luftstrom / spätestens / ohne Luftstrom-Wert / Abstand / Knopf
+  - platform: template
+    name: "Abtaugrund"
+    icon: mdi:snowflake-alert
+    entity_category: diagnostic
+    update_interval: 2s
+    lambda: |-
+      static std::string last = "?";
+      std::string v = id(lk).get_defrost_reason();
+      if (v == last) return {};
+      last = v;
+      return v;
+  # ab 2.9.2 nur intern (wechselte zweimal je Phase, ~140 Meldungen/h); Ist-Zustand steht in "Zustand"
+  - platform: template
+    name: "Richtungswechsel"     # noch nicht / kann / muss / lange Phase / wechselt / fest / Abtauen / aus
+    internal: true
+    icon: mdi:swap-horizontal-variant
+    update_interval: 2s
+    lambda: |-
+      static std::string last;
+      std::string v = id(lk).get_switch_stage();
+      if (v == last) return {};
+      last = v;
+      return v;
+  - platform: template
+    name: "Richtung Lüfter 1"
+    icon: mdi:arrow-left-right
+    disabled_by_default: true   # ab 2.9.3: wechselt jede Phase, füllt sonst "Aktivität" in HA
+    update_interval: 2s
+    lambda: |-
+      static std::string last;
+      std::string v = id(lk).get_dir_name(0);
+      if (v == last) return {};
+      last = v;
+      return v;
+  - platform: template
+    name: "Richtung Lüfter 2"
+    icon: mdi:arrow-left-right
+    disabled_by_default: true   # ab 2.9.3: wechselt jede Phase, füllt sonst "Aktivität" in HA
+    internal: ${ (geraetetyp | default('')) | lower != 'twin' }
+    update_interval: 2s
+    lambda: |-
+      static std::string last;
+      std::string v = id(lk).get_dir_name(1);
+      if (v == last) return {};
+      last = v;
+      return v;
+  # Diagnose (ab 2.9.0): was in dieser Firmware eingestellt bzw. eingebunden ist, je höchstens 255 Zeichen.
+  # Konfiguration: Version · Gerätetyp · Drehzahl (Spannung bzw. PWM mit Takt und Spannung) · Auslauf ·
+  #   Richtungswechsel · Abtauen · Netz. Sensoren: Zusatzmodule (ok / fehlt = beim Start nicht gefunden) · NTC.
+  - platform: template
+    name: "Konfiguration"
+    icon: mdi:cog-outline
+    entity_category: diagnostic
+    update_interval: 60s
+    lambda: |-
+      static std::string last;
+      std::string v = id(lk).get_config_text();
+      if (v == last) return {};
+      last = v;
+      return v;
+  - platform: template
+    name: "Sensoren"
+    icon: mdi:chip
+    entity_category: diagnostic
+    update_interval: 60s
+    lambda: |-
+      static std::string last;
+      std::string v = id(lk).get_sensors_text();
+      if (v == last) return {};
+      last = v;
+      return v;
+
+binary_sensor:
+  - platform: template
+    name: "Lüfterfehler"
+    device_class: problem
+    lambda: return id(lk).has_fault();
+  - platform: template
+    name: "Adresskonflikt"
+    device_class: problem
+    entity_category: diagnostic
+    lambda: return id(lk).has_address_conflict();
+  # Frost erkannt (Außentemperatur aus Home Assistant oder Fühler außen bei Zuluft unter "Abtauen unter")
+  - platform: template
+    name: "Frost"
+    icon: mdi:snowflake
+    lambda: return id(lk).is_frost();
+  - platform: template
+    name: "Abtauen"
+    icon: mdi:snowflake-melt
+    lambda: return id(lk).is_defrosting();

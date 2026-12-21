@@ -1,0 +1,19 @@
+# Allgemeine Gerätedatei: Single (ein Lüfter, NTC 1/2) – ab Firmware 2.9.2 (gilt auch für 2.9.3)
+#
+# Für das erste Flashen eines neuen Knotens per USB. Der Knoten meldet sich als "Lüftung xxxxxx"
+# (letzte 6 Stellen der MAC). Danach eine eigene Gerätedatei anlegen (Name ohne MAC-Anhang,
+# mac_suffix: "false", Sensorpakete), damit OTA und "Update all" den Knoten finden.
+# Alle Optionen stehen als Kommentar in lueftung.yaml.
+substitutions:
+  name: lueftung
+  friendly_name: Lüftung
+  mac_suffix: "true"
+  geraetetyp: single
+esphome:
+  build_path: build/lueftung-single   # eigener Build-Ordner je Typ (beide heißen "lueftung")
+packages:
+  projekt: !include lueftung.yaml
+  # sht45: !include common/sensor-sht45.yaml       # nur wenn gesteckt
+  # scd41: !include common/sensor-scd41.yaml
+  # sgp41: !include common/sensor-sgp41.yaml       # braucht SHT45 oder SCD41
+  # sps30: !include common/sensor-sps30.yaml

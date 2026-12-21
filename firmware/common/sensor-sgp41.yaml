@@ -1,0 +1,22 @@
+# VOC-/NOx-Index (Sensirion SGP41; I2C-Adresse 0x59)
+# Einbinden in der Gerätedatei:  packages:  sgp41: !include common/sensor-sgp41.yaml
+# Braucht Temperatur und Feuchte zur Kompensation: zusätzlich SHT45 (Vorgabe) oder SCD41 einbinden und
+# sgp41_kompensation entsprechend setzen.
+substitutions:
+  sgp41_kompensation: "sht45"    # sht45 | scd41
+
+sensor:
+  - platform: sgp4x
+    id: sgp41_modul
+    voc_index:
+      name: "VOC-Index"
+    nox_index:
+      name: "NOx-Index"
+    compensation:
+      humidity_source: ${sgp41_kompensation}_feuchte
+      temperature_source: ${sgp41_kompensation}_temperatur
+
+luefterknoten:
+  modules:
+    - name: SGP41
+      component: sgp41_modul

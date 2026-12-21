@@ -1,0 +1,14 @@
+# OPTIONAL: BLE-Präsenzerkennung. Teilt sich das Funkteil mit Thread ->
+# nur auf wenigen Knoten und mit kurzem Scanfenster verwenden.
+# Einbinden in der Gerätedatei:  packages:  ble: !include common/ble-praesenz.yaml
+esp32_ble_tracker:
+  id: ble_tracker
+  scan_parameters:
+    interval: 1100ms
+    window: 100ms
+    active: false
+
+luefterknoten:
+  modules:
+    - name: BLE
+      component: ble_tracker

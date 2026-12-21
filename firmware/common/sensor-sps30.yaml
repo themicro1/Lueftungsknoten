@@ -1,0 +1,20 @@
+# Feinstaub (Sensirion SPS30 an J8, I2C-Modus über SEL=GND; I2C-Adresse 0x69)
+# Einbinden in der Gerätedatei:  packages:  sps30: !include common/sensor-sps30.yaml
+sensor:
+  - platform: sps30
+    id: sps30_modul
+    address: 0x69
+    pm_1_0:
+      name: "PM1"
+    pm_2_5:
+      name: "PM2.5"
+    pm_10_0:
+      name: "PM10"
+    update_interval: 60s
+    idle_interval: 4min               # Sensor-Lüfter zwischen den Messungen schonen
+    auto_cleaning_interval: 604800s   # wöchentliche Reinigung
+
+luefterknoten:
+  modules:
+    - name: SPS30
+      component: sps30_modul

@@ -1,0 +1,65 @@
+# Lüfterknoten – ein Projekt für alle 14 Geräte (Single und Twin)
+#
+# Diese Datei wird nicht selbst gebaut, sondern von der Gerätedatei je Knoten eingebunden. Adresse,
+# Stockwerk, Richtungstausch und NTC-Abgleich werden einmalig in Home Assistant eingestellt (Geräteseite
+# -> Konfiguration) und im Knoten gespeichert. Was zur Firmware gehört, steht in der Gerätedatei.
+#
+# ── Gerätedatei je Knoten (Beispiel D 4) ───────────────────────────────────────────────────────────
+# substitutions:
+#   name: d-4-lueftung-bb3884
+#   friendly_name: D 4 Lüftung bb3884
+#   mac_suffix: "false"
+#   geraetetyp: twin                  # PFLICHT: twin | single (kein Vorgabewert)
+# packages:
+#   projekt: !include lueftung.yaml
+#   sht45: !include common/sensor-sht45.yaml   # nur wenn gesteckt
+#
+# ── Einstellungen (substitutions in der Gerätedatei; Vorgabe rechts, siehe common/basis.yaml) ───────
+#   drehzahl: spannung                # spannung | pwm (MOSFETs takten, für Lüfter, die PWM vertragen)
+#   pwm_frequenz: 40kHz               # nur bei pwm: Takt der Richtungs-MOSFETs
+#   pwm_spannung: "15.2"              # nur bei pwm: feste Lüfterspannung beim Takten (Nacharbeit 7)
+#   pwm_min: "0.15"                   # Mindest-Tastgrad, darunter läuft der Motor nicht sicher an
+#   wechselschwelle: "1.5"            # K, Startwert (in HA änderbar)
+#   auslauf_min: 2s                   # Auslauf vor dem Richtungswechsel bis 30 % Stärke
+#   auslauf_max: 4s                   # ... bei 100 %, dazwischen gleichmäßig
+#   ntc1_abgleich … ntc4_abgleich: "0"   # °C, nur Startwert für eine neue Platine
+#   richtungswechsel: frei            # frei | paare | gemeinsam – gilt vom Koordinator, je Stockwerk gleich
+#                                     # lassen (am besten nur in common/basis.yaml ändern)
+#
+# ── Zusatzpakete (packages in der Gerätedatei; Standard: keins) ────────────────────────────────────
+#   sht45: !include common/sensor-sht45.yaml   # Temperatur/Feuchte (Optionen: sht45_… in der Datei)
+#   scd41: !include common/sensor-scd41.yaml   # CO2/Temperatur/Feuchte (hoehe, scd41_temp_offset)
+#   sgp41: !include common/sensor-sgp41.yaml   # VOC/NOx – braucht SHT45 oder SCD41 (sgp41_kompensation)
+#   sps30: !include common/sensor-sps30.yaml   # Feinstaub an J8
+#   ble:   !include common/ble-praesenz.yaml   # BLE-Präsenz (teilt das Funkteil mit Thread)
+#   SHT45 und SCD41 zusammen: die Namen eines der beiden ändern (z. B. scd41_feuchte_name: "SCD41 Luftfeuchte").
+#
+# Die Diagnosen "Konfiguration" und "Sensoren" zeigen in Home Assistant, was eine Firmware enthält.
+#
+# ── Meldungen an Home Assistant (ab 2.9.2, 2.9.3) ──────────────────────────────────────────────────
+# NTC: 5-min-Mittel (ab 2.9.3). Raumtemperatur/Feuchte: 30-s-Mittel, dann bei Änderung (0,1 K / 0,5 %), sonst
+# alle 5 min. "Lüfterstärke aktuell" = Sollstärke (ab 2.9.3, ohne den Einbruch beim Richtungswechsel).
+# Je Lüfter: "WRG Lüfter x letzte Phase" (Wärmebereitstellungsgrad je Zuluftphase), "… Zuluft", "… Außenluft",
+# "… Abluft" (= Bezug Raum) als 5-min-Mittel, "… Tagesmittel" (eingeschwungen, alle 15 min). Phasendauer und
+# Richtungswechsel nur intern; "Richtung Lüfter x" in HA standardmäßig deaktiviert (ab 2.9.3).
+#
+# ── Läuft auf dem Knoten (ab 2.10.0) ─────────────────────────────────────────────────────────────
+# Raumlogik (common/raumlogik.yaml): Feuchte-Boost, lange Phasen, Fensterschutz; Vorgabe aus ("Feuchte-Boost",
+# "Beschlagschutz" auf der Geräteseite). Was der Knoten nicht misst, sendet HA per Aktion (common/basis.yaml, api):
+#   esphome.<knoten>_aussenluft(temperatur, feuchte)   nur an den Koordinator, er verteilt es am Bus
+#   esphome.<knoten>_raumwerte(temperatur, feuchte)    nur an Knoten ohne SHT45/SCD41
+#   esphome.<knoten>_anwesenheit(anwesend)
+# Ersetzt den homeassistant-Sensor für die Außentemperatur (substitution aussentemperatur) und
+# common/raumtemperatur-ha.yaml (bis 2.9.3).
+#
+# Allgemeine Gerätedateien zum ersten Flashen: lueftung-single.yaml, lueftung-twin.yaml (Name mit MAC-Anhang).
+
+substitutions:
+  name: lueftung
+  friendly_name: Lüftung
+  mac_suffix: "true"
+
+packages:
+  basis: !include common/basis.yaml
+  steuerung: !include common/steuerung.yaml
+  raumlogik: !include common/raumlogik.yaml

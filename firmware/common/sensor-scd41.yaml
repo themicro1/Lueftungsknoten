@@ -1,0 +1,44 @@
+# CO2 / Temperatur / Feuchte (Sensirion SCD41 an J11 oder J12; I2C-Adresse 0x62)
+# Einbinden in der Gerätedatei:  packages:  scd41: !include common/sensor-scd41.yaml
+substitutions:
+  hoehe: "638m"                  # Höhe über NN für die CO2-Kompensation
+  scd41_temp_offset: "4°C"       # Eigenerwärmung, am Gerät gegen Referenz abgleichen
+  scd41_temperatur_name: "Raumtemperatur"   # zusammen mit SHT45 z. B. "SCD41 Temperatur"
+  scd41_feuchte_name: "Luftfeuchte"         # zusammen mit SHT45 z. B. "SCD41 Luftfeuchte"
+
+sensor:
+  - platform: scd4x
+    id: scd41_modul
+    co2:
+      name: "CO2"
+    # an Home Assistant ab 2.9.2 wie beim SHT45: 30-s-Mittel, dann >= 0,1 °C bzw. 0,5 % oder alle 5 min
+    temperature:
+      id: scd41_temperatur
+      name: ${scd41_temperatur_name}
+      filters:
+        - throttle_average: 30s
+        - or:
+            - delta: 0.1
+            - heartbeat: 300s
+    humidity:
+      id: scd41_feuchte
+      name: ${scd41_feuchte_name}
+      filters:
+        - throttle_average: 30s
+        - or:
+            - delta: 0.5
+            - heartbeat: 300s
+    altitude_compensation: ${hoehe}
+    temperature_offset: ${scd41_temp_offset}
+    automatic_self_calibration: true
+    measurement_mode: low_power_periodic   # 30 s Takt, weniger Eigenerwärmung
+    update_interval: 60s
+
+luefterknoten:
+  modules:
+    - name: SCD41
+      component: scd41_modul
+  # Bezug für den Wärmebereitstellungsgrad (ab 2.9.2) und die Raumlogik (ab 2.10.0, Temperatur und Feuchte vom
+  # selben Sensor); mit SHT45 zusammen gilt das zuletzt eingebundene Paket für beide
+  room_temperature: scd41_temperatur
+  room_humidity: scd41_feuchte

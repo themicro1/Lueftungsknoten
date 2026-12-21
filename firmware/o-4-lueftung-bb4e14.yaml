@@ -1,0 +1,10 @@
+# Beispiel-Gerätedatei O 4 (Single, ohne eigene Sensoren) – ab Firmware 2.10.0
+substitutions:
+  name: o-4-lueftung-bb4e14
+  friendly_name: O 4 Lüftung bb4e14
+  mac_suffix: "false"
+  geraetetyp: single
+  # Raumwerte (Temperatur, Feuchte) sendet ab 2.10.0 Home Assistant über die Aktion "raumwerte",
+  # z. B. vom Raumthermostat
+packages:
+  projekt: !include lueftung.yaml
