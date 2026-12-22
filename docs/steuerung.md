@@ -154,7 +154,7 @@ Was der Knoten nicht misst, sendet Home Assistant per API-Aktion; jeder Wert gil
 
 | Wert | Quelle |
 |---|---|
-| Raumtemperatur, Raumfeuchte | eigener SHT45/SCD41 (Temperatur und Feuchte vom selben Sensor), sonst Aktion `raumwerte` |
+| Raumtemperatur, Raumfeuchte | eigener SHT45/SCD41 (Temperatur und Feuchte vom selben Sensor); ohne ihn oder nach 5 min ohne Messung (ab 2.10.2) Aktion `raumwerte` |
 | Außentemperatur, Außenfeuchte | Aktion `aussenluft` an den Koordinator; er rechnet den Taupunkt und verteilt beides alle 10 s im SYNC. Ein eigener, neuerer Wert eines Teilnehmers hat Vorrang |
 | Anwesenheit | Aktion `anwesenheit` (z. B. Licht im Raum an) |
 

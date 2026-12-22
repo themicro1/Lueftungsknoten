@@ -1,5 +1,11 @@
 # Changelog Firmware
 
+## 2.10.2
+- Fällt der eigene Raumsensor (SHT45/SCD41) im Betrieb aus, rechnet der Knoten nach 5 min ohne Messung mit den
+  Raumwerten aus Home Assistant (Aktion `raumwerte`), Temperatur und Feuchte immer vom selben Gerät. Fehlen auch die,
+  gelten die Raumwerte als unbekannt. Bisher blieb der letzte Messwert unbegrenzt stehen. Misst der Sensor wieder,
+  gilt sofort er. „Eingänge“ zeigt „Raum HA (eigener Sensor ausgefallen)“.
+
 ## 2.10.1
 - „Fenster nass“ ohne Geräteklasse „Feuchtigkeit“ (`moisture`): Home Assistant zeigte es wie einen Wassermelder unter
   „Sicherheit“. Name und Entity-ID bleiben, die Anzeige wechselt von „Nass/Trocken“ zu „An/Aus“.

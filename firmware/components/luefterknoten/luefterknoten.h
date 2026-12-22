@@ -179,7 +179,7 @@ class LuefterKnoten : public Component, public uart::UARTDevice {
   float get_outdoor_temp() const { return this->outdoor_; }
   float get_outdoor_dewpoint() const { return this->outdoor_dp_; }
   // Raumwerte von Home Assistant (Aktion "raumwerte"), nur genutzt, solange der Knoten keinen eigenen
-  // Raumsensor hat; Anwesenheit (Aktion "anwesenheit", z. B. Licht im Raum an)
+  // Raumsensor hat oder dieser ausgefallen ist (ab 2.10.2); Anwesenheit (Aktion "anwesenheit", z. B. Licht im Raum an)
   void set_room_values(float t, float rh);
   void set_presence(bool present);
   // Raumsensor des Knotens: Feuchte zur Raumtemperatur (room_temperature), vom selben Modul
@@ -464,6 +464,22 @@ class LuefterKnoten : public Component, public uart::UARTDevice {
   uint32_t presence_ms_{0};
   static constexpr uint32_t INPUT_MAX_AGE = 1800000;  // 30 min
   sensor::Sensor *room_hum_{nullptr};
+  // Ausfall des eigenen Raumsensors (ab 2.10.2): Der Treiber meldet dann nichts mehr, der letzte Wert bliebe
+  // stehen (und "heartbeat" wiederholt ihn). Deshalb zählt die letzte Messung vor den Filtern.
+  static constexpr uint32_t OWN_ROOM_MAX_AGE = 300000;  // 5 min ohne Messung = ausgefallen
+  struct OwnRoom {
+    uint32_t ms{0};
+    bool lost{false};
+  };
+  OwnRoom own_t_, own_rh_;
+  static void watch_own_(sensor::Sensor *s, OwnRoom &o);
+  static bool own_ok_(const sensor::Sensor *s, const OwnRoom &o) {
+    return s != nullptr && s->has_state() && !std::isnan(s->state) && !o.lost;
+  }
+  bool own_room_lost_() const {
+    return (this->room_temp_ != nullptr && this->own_t_.lost) || (this->room_hum_ != nullptr && this->own_rh_.lost);
+  }
+  bool use_ha_room_() const;
   Raumlogik room_;
   uint32_t room_tick_{0};
   bool room_started_{false};

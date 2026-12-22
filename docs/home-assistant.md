@@ -2,7 +2,7 @@
 
 Jeder Knoten ist ein ESPHome-Gerät (Thread, verschlüsselte API). Diese Seite beschreibt, was ein Knoten anbietet
 und was er von Home Assistant erwartet – auch als Schnittstelle für die Integration
-[HA-Lueftungsknoten](https://github.com/themicro1/HA-Lueftungsknoten). Stand Firmware 2.10.0.
+[HA-Lueftungsknoten](https://github.com/themicro1/HA-Lueftungsknoten). Stand Firmware 2.10.2.
 
 ## API-Aktionen
 
@@ -12,7 +12,7 @@ z. B. `esphome.d_4_lueftung_bb3884_aussenluft`).
 | Aktion | Felder | an wen | wann |
 |---|---|---|---|
 | `aussenluft` | `temperatur` (float, °C), `feuchte` (float, % rF) | nur an den **Koordinator** jedes Busses (Busrolle „Koordinator“ oder „Allein (Notbetrieb)“); er verteilt Temperatur und Taupunkt über den Bus | alle 5 min und bei Änderung |
-| `raumwerte` | `temperatur` (float, °C), `feuchte` (float, % rF) | nur an Knoten **ohne** eigenen SHT45/SCD41; beide Werte vom selben Gerät (z. B. Raumthermostat) | alle 5 min und bei Änderung |
+| `raumwerte` | `temperatur` (float, °C), `feuchte` (float, % rF) | an jeden Knoten mit bekannter Quelle, auch mit eigenem SHT45/SCD41 (der hat Vorrang; ab 2.10.2 Ersatz, wenn er ausfällt); beide Werte vom selben Gerät (z. B. Raumthermostat), nie vom Knoten selbst | alle 5 min und bei Änderung |
 | `anwesenheit` | `anwesend` (bool) | an Knoten mit Raumlogik | bei Änderung und alle 5 min |
 
 - Jeder Wert gilt **30 min**; danach rechnet der Knoten ohne ihn (siehe [steuerung.md](steuerung.md#fehlende-werte)).
