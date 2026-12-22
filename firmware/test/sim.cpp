@@ -1784,6 +1784,8 @@ int test_wrg() {
     if (f.raum) {
       n->lk.set_room_temperature(&raum);
       raum.publish(f.room);
+      for (uint32_t t = 60000; t < ende; t += 60000)  // der Sensor misst laufend (sonst gilt er als ausgefallen)
+        s.at(t, [&raum, &f]() { raum.publish(f.room); });
     }
     if (f.unterbruch == 1) {
       s.at(U0, [n]() {
@@ -2110,6 +2112,45 @@ int test_raum() {
     s.run(20000 + 1800000 + 15000);
     f += pruefe(std::isnan(a->lk.get_outdoor_temp()) && std::isnan(b->lk.get_outdoor_temp()),
                 "30 min ohne neuen Wert: bei beiden unbekannt");
+  }
+  printf("\n== Raumwerte: eigener Sensor (21 °C, 50 %%) und Home Assistant (24 °C, 80 %%), Sensor fällt nach 10 min aus\n");
+  {
+    g_sim_now = 0;
+    sensor::Sensor t, rh;
+    Sim s;
+    Node *n = s.add(1, false, 0, 0);
+    n->lk.set_room_temperature(&t);
+    n->lk.set_room_humidity(&rh);
+    auto werte = [&](float wt, float wrh) {
+      float a = n->lk.get_room_temperature(), b = n->lk.get_room_humidity();
+      return std::isnan(wt) ? std::isnan(a) && std::isnan(b) : fabsf(a - wt) < 0.05f && fabsf(b - wrh) < 0.05f;
+    };
+    auto text = [&](const char *x) { return n->lk.get_inputs_text().find(x) != std::string::npos; };
+    for (uint32_t z = 1000; z < 5400000; z += 10000) {
+      s.at(z, [&, z]() {
+        g_sim_node = 1;
+        if (z < 600000 || z >= 3600000) {
+          t.publish(21.0f);
+          rh.publish(50.0f);
+        } else {
+          t.repeat();
+          rh.repeat();
+        }
+        if (z % 300000 == 1000 && z < 1500000) n->lk.set_room_values(24.0f, 80.0f);
+      });
+    }
+    s.run(590000);
+    f += pruefe(werte(21.0f, 50.0f) && text("Raum eigener Sensor ·"), "Sensor in Ordnung: eigener Wert trotz Werten aus HA");
+    s.run(880000);
+    f += pruefe(werte(21.0f, 50.0f), "unter 5 min ohne Messung: noch der eigene Wert");
+    s.run(960000);
+    f += pruefe(werte(24.0f, 80.0f) && text("Raum HA (eigener Sensor ausgefallen)"),
+                "über 5 min ohne Messung: beide Werte aus HA, in „Eingänge“ sichtbar");
+    s.run(3300000);
+    f += pruefe(werte(NAN, NAN) && text("Raum zu alt (eigener Sensor ausgefallen)"),
+                "dazu 30 min nichts aus HA: unbekannt statt alter Messwert");
+    s.run(3620000);
+    f += pruefe(werte(21.0f, 50.0f) && text("Raum eigener Sensor ·"), "Sensor misst wieder: sofort eigener Wert");
   }
   printf("\n   Raumlogik: %s\n", f ? "FEHLER" : "alle ok");
   return f;

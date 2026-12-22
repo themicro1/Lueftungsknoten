@@ -110,6 +110,8 @@ void LuefterKnoten::setup() {
   this->last_loop_ = now;
   this->act_since_ = now;
   this->wrg_tick_ = now;
+  watch_own_(this->room_temp_, this->own_t_);
+  watch_own_(this->room_hum_, this->own_rh_);
   this->wrg_bin_start_ = now;
   this->wrg_avg_start_ = now;
   this->wrg_seq_start_ = now;
@@ -330,8 +332,31 @@ void LuefterKnoten::set_presence(bool present) {
   this->presence_ms_ = millis();
 }
 
+void LuefterKnoten::watch_own_(sensor::Sensor *s, OwnRoom &o) {
+  if (s == nullptr)
+    return;
+  o.ms = millis();
+  s->add_on_raw_state_callback([&o](float v) {
+    if (std::isnan(v))
+      return;
+    o.ms = millis();
+    o.lost = false;
+  });
+}
+
+// Beide Raumwerte aus Home Assistant statt vom eigenen Sensor: wenn dieser (auch nur teilweise) ausfällt und
+// Home Assistant beide liefert. Temperatur und Feuchte bleiben so vom selben Gerät (Taupunkt).
+bool LuefterKnoten::use_ha_room_() const {
+  if (this->room_temp_ == nullptr || this->room_hum_ == nullptr)
+    return false;
+  if (own_ok_(this->room_temp_, this->own_t_) && own_ok_(this->room_hum_, this->own_rh_))
+    return false;
+  return this->input_fresh_(this->room_ha_has_, this->room_ha_ms_, millis()) && !std::isnan(this->room_ha_t_) &&
+         !std::isnan(this->room_ha_rh_);
+}
+
 float LuefterKnoten::get_room_humidity() const {
-  if (this->room_hum_ != nullptr && this->room_hum_->has_state() && !std::isnan(this->room_hum_->state))
+  if (!this->use_ha_room_() && own_ok_(this->room_hum_, this->own_rh_))
     return this->room_hum_->state;
   if (this->input_fresh_(this->room_ha_has_, this->room_ha_ms_, millis()))
     return this->room_ha_rh_;
@@ -339,7 +364,7 @@ float LuefterKnoten::get_room_humidity() const {
 }
 
 float LuefterKnoten::get_room_temperature() const {
-  if (this->room_temp_ != nullptr && this->room_temp_->has_state() && !std::isnan(this->room_temp_->state))
+  if (!this->use_ha_room_() && own_ok_(this->room_temp_, this->own_t_))
     return this->room_temp_->state;
   if (this->input_fresh_(this->room_ha_has_, this->room_ha_ms_, millis()))
     return this->room_ha_t_;
@@ -364,8 +389,10 @@ std::string LuefterKnoten::get_inputs_text() const {
   std::string s = "Außen " + quelle(this->out_t_has_, this->out_t_ms_, this->out_t_src_);
   s += " · Taupunkt außen " + quelle(this->out_dp_has_, this->out_dp_ms_, this->out_dp_src_);
   s += " · Raum ";
-  if (this->room_hum_ != nullptr)
+  if (this->room_hum_ != nullptr && !this->own_room_lost_())
     s += "eigener Sensor";
+  else if (this->room_hum_ != nullptr)
+    s += quelle(this->room_ha_has_, this->room_ha_ms_, 1) + " (eigener Sensor ausgefallen)";
   else
     s += quelle(this->room_ha_has_, this->room_ha_ms_, 1);
   s += " · Anwesenheit ";
@@ -377,6 +404,13 @@ std::string LuefterKnoten::get_inputs_text() const {
 }
 
 void LuefterKnoten::update_room_(uint32_t now) {
+  for (OwnRoom *o : {&this->own_t_, &this->own_rh_}) {
+    if (o->lost || now - o->ms <= OWN_ROOM_MAX_AGE)
+      continue;
+    o->lost = true;  // bleibt bis zur nächsten Messung (auch über den Überlauf von millis() hinweg)
+    if ((o == &this->own_t_ ? this->room_temp_ : this->room_hum_) != nullptr)
+      ESP_LOGW(TAG, "Eigener Raumsensor (%s) seit 5 min ohne Messung", o == &this->own_t_ ? "Temperatur" : "Feuchte");
+  }
   RaumEingang in;
   in.feuchte = this->get_room_humidity();
   in.temperatur = this->get_room_temperature();

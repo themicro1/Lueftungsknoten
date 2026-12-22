@@ -20,7 +20,7 @@
 | **RS-485-Bus** | je Stockwerk ein Bus. Die Knoten stimmen Richtung, Takt und Stärke ab und halten die Luftbilanz (Zuluft = Abluft) |
 | **Koordinator** | der Knoten mit der niedrigsten Adresse am Bus. Er sendet jede Sekunde ein SYNC mit Phase, Zuteilung und Stockwerk-Stärke. Fällt er aus, übernimmt der nächste |
 | **Thread** | Anbindung an Home Assistant (ESPHome-API, OTA). Ohne Thread läuft der Bus unverändert weiter |
-| **Home Assistant** | Bedienung, Anzeige, Konfiguration. Liefert Werte, die ein Knoten nicht selbst misst (Außenluft, Raumwerte ohne eigenen Sensor, Anwesenheit) |
+| **Home Assistant** | Bedienung, Anzeige, Konfiguration. Liefert Werte, die ein Knoten nicht selbst misst (Außenluft, Raumwerte ohne eigenen Sensor oder als Ersatz, Anwesenheit) |
 
 ## Was wo entschieden wird
 
@@ -31,7 +31,7 @@
 | Abtauen der Außenhaube bei Frost | Knoten |
 | Feuchte-Boost, lange Phasen, Beschlagschutz eines Fensters (Raumlogik) | Knoten (ab 2.10.0) |
 | Außentemperatur/-feuchte | Home Assistant → Koordinator → Bus → alle Knoten |
-| Raumtemperatur/-feuchte | eigener Sensor am Knoten, sonst Home Assistant |
+| Raumtemperatur/-feuchte | eigener Sensor am Knoten; ohne ihn oder bei Ausfall Home Assistant |
 | Anwesenheit im Raum | Home Assistant (z. B. Licht an) |
 | Adresse, Stockwerk, Richtungstausch, NTC-Abgleich | einmal in Home Assistant eingestellt, im Flash des Knotens gespeichert |
 | Gerätetyp, Sensoren, Drehzahl-Art | Gerätedatei je Knoten (Firmware-Build) |

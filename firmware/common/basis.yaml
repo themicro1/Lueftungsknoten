@@ -36,7 +36,7 @@ esphome:
   name_add_mac_suffix: ${mac_suffix}   # eine Firmware für alle: Name bekommt die letzten 6 Stellen der MAC
   project:
     name: eigenbau.luefterknoten
-    version: "2.10.1"
+    version: "2.10.2"
   includes:
     - common/thread_diag.h       # Thread-Funkstrecke (bester Nachbar) für die Diagnose
 
@@ -134,7 +134,7 @@ api:
         feuchte: float      # % relative Feuchte (für den Taupunkt außen)
       then:
         - lambda: 'id(lk).set_outdoor(temperatur, feuchte);'
-    # Raumwerte für Knoten ohne eigenen Raumsensor (Temperatur und Feuchte möglichst vom selben Gerät)
+    # Raumwerte (Temperatur und Feuchte möglichst vom selben Gerät); ein eigener Raumsensor hat Vorrang, solange er misst
     - action: raumwerte
       variables:
         temperatur: float

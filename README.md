@@ -22,7 +22,7 @@ Die Home-Assistant-Integration für die Knoten entsteht in einem eigenen Reposit
 
 | Teil | Stand |
 |---|---|
-| Firmware | **2.10.1** – Raumlogik (Feuchte-Boost, Beschlagschutz) läuft auf dem Knoten, Werte aus HA per API-Aktion, Außenluft über den Bus ([CHANGELOG](CHANGELOG.md)) |
+| Firmware | **2.10.2** – Raumlogik (Feuchte-Boost, Beschlagschutz) läuft auf dem Knoten, Werte aus HA per API-Aktion, Außenluft über den Bus ([CHANGELOG](CHANGELOG.md)) |
 | Platine | Prototypen in Betrieb; die gebaute Revision braucht 7 Nacharbeiten vor dem ersten Einschalten ([platine/README.md](platine/README.md)) |
 | Gehäuse | v2 für die 100 × 100-mm-Platine |
 | Betrieb | erster Twin-Knoten im Dauerbetrieb, weitere Knoten in Inbetriebnahme |
