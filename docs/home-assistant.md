@@ -110,7 +110,7 @@ ihrem Paket; beim Single fehlen alle Entitäten des zweiten Lüfters.
 | Lüfter x innen / außen | NTC-Fühler (5-min-Mittel) |
 | Raumtemperatur, Luftfeuchte, CO2, VOC, NOx, PM … | Raumsensoren (Pakete) |
 | Taupunkt, Taupunktabstand außen, Fenster Randtemperatur, Fenster Taupunktreserve | Raumlogik (5-min-Mittel) |
-| Feuchte hoch, Außenluft trockener, Fenster Beschlaggefahr, Fenster nass, Fenster trocknen | Raumlogik (binär) |
+| Feuchte hoch, Außenluft trockener, Fenster Beschlaggefahr, Fenster nass, Fenster trocknen | Raumlogik (binär); „Fenster nass“ ab 2.10.1 ohne Geräteklasse, damit es nicht als Wassermelder unter „Sicherheit“ erscheint |
 | Frost, Abtauen, Letztes Abtauen, Luftstrom, Abtaugrund | Abtauen |
 | Wechselbedarf, Letzte Phase, Letzter Zyklus | Richtungswechsel (Langzeitstatistik) |
 | WRG Lüfter x letzte Phase / Zuluft / Außenluft / Abluft / Tagesmittel | Wärmerückgewinnung |

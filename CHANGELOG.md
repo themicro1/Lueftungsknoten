@@ -1,5 +1,9 @@
 # Changelog Firmware
 
+## 2.10.1
+- „Fenster nass“ ohne Geräteklasse „Feuchtigkeit“ (`moisture`): Home Assistant zeigte es wie einen Wassermelder unter
+  „Sicherheit“. Name und Entity-ID bleiben, die Anzeige wechselt von „Nass/Trocken“ zu „An/Aus“.
+
 ## 2.10.0
 - Raumlogik auf dem Knoten: Feuchte-Boost (3-min-Höchstwert, Taupunktabstand zur Außenluft, Nachlauf, Stärke nach
   Anwesenheit), lange Phasen, Beschlagschutz eines Fensters (Randtemperatur, Taupunktreserve, Fenster trocknen
