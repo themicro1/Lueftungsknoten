@@ -307,7 +307,7 @@ binary_sensor:
   - platform: template
     name: "Fenster nass"
     icon: mdi:water-alert
-    device_class: moisture
+    # ohne device_class: "moisture" gilt in Home Assistant als Wassermelder (Bereich "Sicherheit")
     lambda: return id(lk).raum().nass();
   - platform: template
     name: "Fenster trocknen"
