@@ -1,5 +1,16 @@
 # Changelog Firmware
 
+## 2.11.0
+- Diagnose auf Abruf: Livewerte und die letzten 24 h (Fühler, Wechselbedarf, Richtung, Luftstrom, Phasen mit
+  Wärmerückgewinnung, Thread-Funkstrecke) stehen im Arbeitsspeicher und werden mit der neuen Aktion `diagnose` gelesen.
+- Neu für die Langzeitstatistik, je 10 min: „WRG Lüfter x Mittel 10 min“, „Phasendauer Mittel 10 min“, „Lüfter x
+  innen/außen Minimum/Maximum 10 min“.
+- Entfällt als Entität (über `diagnose` lesbar): Lüfter x innen/außen, Letzte Phase, Letzter Zyklus, Wechselbedarf,
+  Luftstrom, Richtung Lüfter x, WRG Lüfter x letzte Phase/Zuluft/Abluft/Außenluft, Thread Router-Nachbarn/
+  Sendewiederholungen/Kanal belegt. Meldungen an HA geschätzt ~175/h statt ~480/h je Twin-Knoten.
+- Neustart ohne Home Assistant erst nach 30 min (bisher 15 min).
+- Einstellungen, Bedienung und Busprotokoll unverändert.
+
 ## 2.10.2
 - Fällt der eigene Raumsensor (SHT45/SCD41) im Betrieb aus, rechnet der Knoten nach 5 min ohne Messung mit den
   Raumwerten aus Home Assistant (Aktion `raumwerte`), Temperatur und Feuchte immer vom selben Gerät. Fehlen auch die,

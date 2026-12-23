@@ -36,12 +36,11 @@
 #
 # Die Diagnosen "Konfiguration" und "Sensoren" zeigen in Home Assistant, was eine Firmware enthält.
 #
-# ── Meldungen an Home Assistant (ab 2.9.2, 2.9.3) ──────────────────────────────────────────────────
-# NTC: 5-min-Mittel (ab 2.9.3). Raumtemperatur/Feuchte: 30-s-Mittel, dann bei Änderung (0,1 K / 0,5 %), sonst
-# alle 5 min. "Lüfterstärke aktuell" = Sollstärke (ab 2.9.3, ohne den Einbruch beim Richtungswechsel).
-# Je Lüfter: "WRG Lüfter x letzte Phase" (Wärmebereitstellungsgrad je Zuluftphase), "… Zuluft", "… Außenluft",
-# "… Abluft" (= Bezug Raum) als 5-min-Mittel, "… Tagesmittel" (eingeschwungen, alle 15 min). Phasendauer und
-# Richtungswechsel nur intern; "Richtung Lüfter x" in HA standardmäßig deaktiviert (ab 2.9.3).
+# ── Meldungen an Home Assistant ────────────────────────────────────────────────────────────────────
+# Raumtemperatur/Feuchte: 30-s-Mittel, dann bei Änderung (0,1 K / 0,5 %), sonst alle 5 min. "Lüfterstärke
+# aktuell" = Sollstärke. Lüftertemperaturen: Minimum und Maximum je 10 min. WRG und Phasendauer: 10-min-Mittel, dazu
+# das WRG-Tagesmittel (alle 15 min). Livewerte und der Verlauf der letzten 24 h stehen nur im Arbeitsspeicher und
+# werden bei Bedarf gelesen (ab 2.11.0, common/diagnose.yaml).
 #
 # ── Läuft auf dem Knoten (ab 2.10.0) ─────────────────────────────────────────────────────────────
 # Raumlogik (common/raumlogik.yaml): Feuchte-Boost, lange Phasen, Fensterschutz; Vorgabe aus ("Feuchte-Boost",
@@ -63,3 +62,4 @@ packages:
   basis: !include common/basis.yaml
   steuerung: !include common/steuerung.yaml
   raumlogik: !include common/raumlogik.yaml
+  diagnose: !include common/diagnose.yaml

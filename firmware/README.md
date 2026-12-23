@@ -16,6 +16,7 @@ secrets.example.yaml         -> nach secrets.yaml kopieren und ausfüllen (nie e
 common/basis.yaml            Board, Thread, API (inkl. Aktionen), OTA, UART, I²C, PWM, DIR-Ausgänge, NTC 1–4
 common/steuerung.yaml        Lüftersteuerung, Gerätekonfiguration und Bedienung in Home Assistant
 common/raumlogik.yaml        Raumlogik: Feuchte-Boost, lange Phasen, Beschlagschutz (immer eingebunden, ab Werk aus)
+common/diagnose.yaml         Diagnose auf Abruf: Aktion "diagnose" (immer eingebunden)
 common/sensor-sht45.yaml     Temperatur/Feuchte               ┐
 common/sensor-scd41.yaml     CO2/Temperatur/Feuchte           │ Zusatzpakete: nur in der Gerätedatei der
 common/sensor-sgp41.yaml     VOC-/NOx-Index                   │ Knoten einbinden, die den Sensor haben
@@ -23,7 +24,8 @@ common/sensor-sps30.yaml     Feinstaub (I²C)                  │
 common/ble-praesenz.yaml     BLE-Scanner                      ┘
 common/thread_diag.h         Thread-Diagnose (OpenThread-API)
 components/luefterknoten/    Komponente: Busprotokoll, Koordinator, Luftbilanz, Richtungswechsel, Abtauen,
-                             Wärmerückgewinnung, Lüfter-Entität; raumlogik.h/.cpp ohne ESPHome-Abhängigkeit
+                             Wärmerückgewinnung, Lüfter-Entität; raumlogik.h/.cpp und
+                             diagnose.h (Diagnosepuffer) ohne ESPHome-Abhängigkeit
 test/                        Simulation am PC (nicht Teil der Firmware)
 ```
 
@@ -82,7 +84,7 @@ Vor jeder neuen Version:
 g++ -std=gnu++20 -O1 -I test/fake -I components/luefterknoten \
     test/sim.cpp components/luefterknoten/luefterknoten.cpp components/luefterknoten/raumlogik.cpp -o sim
 ./sim                 # alle Fälle
-./sim 0 raum          # nur Raumlogik; weitere: wechsel boost min zyklus abtauen zustand luftstrom entfeuchten wrg
+./sim 0 raum          # nur Raumlogik; weitere: wechsel boost min zyklus abtauen zustand luftstrom entfeuchten wrg diagnose
 python3 test/bilanz.py   # Ausgleichsrechnung des Koordinators zum Durchspielen
 ```
 

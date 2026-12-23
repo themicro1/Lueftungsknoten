@@ -13,6 +13,7 @@
 //   ./sim 0 entfeuchten             Betriebsarten Entfeuchten / Turbo entfeuchten, feste Richtung ohne Abtauen
 //   ./sim 0 wrg                     Leistungsbewertung (Wärmebereitstellungsgrad je Phase, 5-min-Mittel, Tagesmittel)
 //   ./sim 0 raum                    Raumlogik (Feuchte-Boost, Beschlagschutz, Eingänge, Außenluft über den Bus)
+//   ./sim 0 diagnose                Diagnosepuffer und 10-min-Mittel (ab 2.11.0)
 //   NUR="frei" ./sim 1 wechsel      nur Läufe, deren Titel "frei" enthält, mit Log der Wechsel
 //   SPUR=3 ./sim 0 wechsel          Richtungen von Knoten 3 mitschreiben; CAP=3000 größere Speicher
 //   AUSLAUF_MAX=4000 ./sim 0 boost  Auslauf 2 s bis 30 %, bis 4 s bei 100 % (ab 2.9.0)
@@ -370,6 +371,7 @@ int test_flow();
 int test_dry();
 int test_wrg();
 int test_raum();
+int test_diagnose();
 
 // FLT von U6 (TPS25921): laut Datenblatt low bei Unterspannung (ENUV low = Stillstand), Überspannung und
 // Übertemperatur. U6 ist im Lauf dauerhaft an; optional ab einem Zeitpunkt Übertemperatur.
@@ -429,6 +431,7 @@ int main(int argc, char **argv) {
   if (argc > 2 && std::string(argv[2]) == "entfeuchten") return test_dry();  // ./sim 0 entfeuchten
   if (argc > 2 && std::string(argv[2]) == "wrg") return test_wrg();          // ./sim 0 wrg
   if (argc > 2 && std::string(argv[2]) == "raum") return test_raum();        // ./sim 0 raum
+  if (argc > 2 && std::string(argv[2]) == "diagnose") return test_diagnose();  // ./sim 0 diagnose
   test_flt("Erkennen, U6 in Ordnung (FLT im Stillstand low)", 0);
   test_flt("Erkennen, U6 geht nach 6 s in Übertemperatur", 6000);
   test_allein();
@@ -447,6 +450,7 @@ int main(int argc, char **argv) {
   test_dry();
   test_wrg();
   test_raum();
+  test_diagnose();
   return 0;
 }
 
@@ -2153,5 +2157,115 @@ int test_raum() {
     f += pruefe(werte(21.0f, 50.0f) && text("Raum eigener Sensor ·"), "Sensor misst wieder: sofort eigener Wert");
   }
   printf("\n   Raumlogik: %s\n", f ? "FEHLER" : "alle ok");
+  return f;
+}
+
+// Diagnosepuffer und 10-min-Mittel (ab 2.11.0)
+int test_diagnose() {
+  int f = 0;
+  auto pruefe = [](bool ok, const char *was) {
+    printf("   %-6s %s\n", ok ? "ok" : "FEHLER", was);
+    return ok ? 0 : 1;
+  };
+  printf("\n== Diagnose: Ringpuffer\n");
+  {
+    DiagRing<DiagFunk, 4> r;
+    DiagFunk x{}, ziel[8];
+    r.schreiben(x);
+    uint32_t ab = 0;
+    f += pruefe(r.ende() == 0 && r.lesen(ab, ziel, 8) == 0, "ohne Speicher: leer, kein Absturz");
+    r.anlegen();
+    for (uint8_t i = 0; i < 10; i++) {
+      x.nachbarn = i;
+      r.schreiben(x);
+    }
+    ab = 0;
+    size_t n = r.lesen(ab, ziel, 8);
+    f += pruefe(n == 4 && ab == 6 && ziel[0].nachbarn == 6 && ziel[3].nachbarn == 9, "voll: älteste überschrieben, Nummer stimmt");
+    ab = 7;
+    n = r.lesen(ab, ziel, 2);
+    f += pruefe(n == 2 && ab == 7 && ziel[1].nachbarn == 8, "blockweise ab Nummer");
+    ab = 99;
+    f += pruefe(r.lesen(ab, ziel, 8) == 0 && ab == 10, "Nummer hinter dem Ende (Knoten neu gestartet): nichts");
+    f += pruefe(diag_i16(NAN, 100) == DIAG_LEER && diag_i16(-7.254f, 100) == -725 && diag_u8(NAN) == 255 &&
+                    diag_u8(300) == 254, "Umrechnung und unbekannte Werte");
+  }
+  printf("\n== Diagnose: Twin 25 h, Aus von 2 h bis 2 h 30 min\n");
+  {
+    const uint32_t H = 3600000;
+    g_sim_now = 0;
+    sensor::Sensor raum;
+    Sim s;
+    Node *n = s.add(1, true, 1, 0, true);
+    for (int i = 0; i < 2; i++) n->st[i].init(22.0, 2.0);
+    n->lk.set_room_temperature(&raum);
+    for (uint32_t t = 0; t < 25 * H; t += 60000) s.at(t, [&raum]() { raum.publish(22.0f); });
+    s.at(2 * H, [n]() {
+      g_sim_node = 1;
+      n->lk.set_node_mode(MODE_OFF);
+    });
+    s.at(2 * H + H / 2, [n]() {
+      g_sim_node = 1;
+      n->lk.set_node_mode(MODE_AUTO);
+    });
+    double phase = 0;
+    int anzahl = 0, falsch10 = 0, meldungen = 0;
+    uint32_t phase_seen = 0, seen = 0, seq1h = 0;
+    float vor_aus = NAN, im_aus = 0, phase_im_aus = 0;
+    for (uint32_t t = 0; t < 25 * H; t += 1000) {
+      s.run(t + 1000);
+      if (n->lk.get_last_phase_seq() != phase_seen) {
+        phase_seen = n->lk.get_last_phase_seq();
+        if (!std::isnan(n->lk.get_last_phase())) {
+          phase += n->lk.get_last_phase();
+          anzahl++;
+        }
+      }
+      if (n->lk.get_mean10_seq() != seen) {
+        seen = n->lk.get_mean10_seq();
+        meldungen++;
+        // Mittel der gemeldeten Phasen; am Rand des Abschnitts darf eine Phase in den nächsten rutschen
+        float m = n->lk.get_phase_mean10();
+        if (anzahl > 0 && (std::isnan(m) || fabs(m - phase / anzahl) > 3.0)) falsch10++;
+        phase = 0;
+        anzahl = 0;
+      }
+      if (t + 1000 == H) seq1h = seen;
+      if (t + 1000 == 2 * H - 60000) vor_aus = n->lk.get_wrg_mean10(0);
+      if (t + 1000 == 2 * H + H / 2 - 60000) {
+        im_aus = n->lk.get_wrg_mean10(0);
+        phase_im_aus = n->lk.get_phase_mean10();
+      }
+    }
+    const auto &d = n->lk.diagnose();
+    printf("   10-min-Mittel WRG vor dem Aus: %.1f %%, Meldungen: %d\n", vor_aus, meldungen);
+    f += pruefe(seq1h == 5 || seq1h == 6, "10-min-Mittel: sechs je Stunde");
+    f += pruefe(falsch10 == 0, "Phasendauer: Mittel passt zu den einzelnen Phasen");
+    f += pruefe(vor_aus > 40 && vor_aus < 105, "WRG-Mittel plausibel");
+    f += pruefe(std::isnan(im_aus) && std::isnan(phase_im_aus), "Lüfter aus: Mittel unbekannt");
+    f += pruefe(d.verlauf.ende() >= 2998 && d.verlauf.ende() <= 3000 && d.verlauf.anfang() == d.verlauf.ende() - 2880,
+                "Verlauf: alle 30 s ein Satz, die letzten 24 h bleiben");
+    DiagVerlauf v[1];
+    uint32_t ab = d.verlauf.ende() - 1;
+    d.verlauf.lesen(ab, v, 1);
+    uint8_t r1 = v[0].richtung & 3, r2 = v[0].richtung >> 2;
+    f += pruefe(v[0].temp[0] > 200 && v[0].temp[0] <= 2300 && v[0].staerke > 0 && (r1 != r2 || r1 == 0),
+                "Verlauf: Fühler, Stärke, gegenläufige Richtungen");
+    std::vector<DiagPhase> p(1440);
+    ab = 0;
+    size_t anz = d.phasen.lesen(ab, p.data(), p.size());
+    bool ordnung = true, werte = true;
+    int je[3] = {0, 0, 0};
+    for (size_t i = 0; i < anz; i++) {
+      if (i > 0 && p[i].ende < p[i - 1].ende) ordnung = false;
+      if (p[i].luefter < 1 || p[i].luefter > 2 || p[i].richtung != DIR_IN) werte = false;
+      else je[p[i].luefter]++;
+      if (p[i].dauer != 0 && (p[i].dauer < 440 || p[i].dauer > 1300)) werte = false;
+      if (p[i].wrg != DIAG_LEER && (p[i].wrg < 0 || p[i].wrg > 1050)) werte = false;
+    }
+    printf("   Phasen: %zu Sätze (Lüfter 1: %d, Lüfter 2: %d)\n", anz, je[1], je[2]);
+    f += pruefe(anz > 700 && ordnung && werte && abs(je[1] - je[2]) <= 2, "Phasen: Reihenfolge, Dauer, WRG, beide Lüfter");
+  }
+  printf("\n   Diagnose: %s\n", f ? "FEHLER" : "alle ok");
   return f;
 }
