@@ -130,6 +130,12 @@ class LuefterKnoten : public Component, public uart::UARTDevice {
   void set_address(uint8_t a);            // 0 = nicht konfiguriert, 1..14
   void set_floor(uint8_t f);              // 0 = unten, 1 = oben
   void set_fan_count(uint8_t n);          // 1 = Single, 2 = Twin
+  // Gerätetyp bestätigt (ab 2.12.0). Solange nicht, gilt die Adresse als 0: am Bus still, Lüfter aus.
+  void set_type_confirmed(bool ok);
+  bool is_type_confirmed() const { return this->type_confirmed_; }
+  // Anzeigename der Zone; leer = "Unten", "Oben", "Stockwerk n"
+  void set_floor_name(const std::string &name) { this->floor_name_ = name; }
+  std::string get_floor_name() const;
   void set_dir_swap(uint8_t fan, bool swap);
 
   // ---- Bedienung (aus Home Assistant / Lambdas) ----
@@ -236,6 +242,7 @@ class LuefterKnoten : public Component, public uart::UARTDevice {
   uint8_t get_coordinator() const { return this->coordinator_; }
   uint8_t get_fan_count() const { return this->fan_count_; }
   uint8_t get_address() const { return this->address_; }
+  uint8_t get_floor() const { return this->floor_; }
   bool is_configured() const { return this->address_ != 0; }
   bool has_fault() const { return this->fault_; }
   bool has_address_conflict() const { return this->conflict_seen_; }
@@ -436,6 +443,9 @@ class LuefterKnoten : public Component, public uart::UARTDevice {
   uint8_t address_{0};
   uint8_t floor_{0};
   uint8_t fan_count_{1};
+  uint8_t address_set_{0};      // eingestellte Adresse; address_ ist 0, solange der Typ nicht bestätigt ist
+  bool type_confirmed_{true};
+  std::string floor_name_;
 
   // Sollwerte
   NodeMode mode_{MODE_AUTO};

@@ -1,7 +1,8 @@
 # Steuerung – Funktionsweise
 
-Stand Firmware 2.10.0. Parameter in `code`-Schrift stehen in `firmware/common/steuerung.yaml` bzw. in der
-Gerätedatei; Entitäten in „Anführungszeichen“ sind in Home Assistant sichtbar ([home-assistant.md](home-assistant.md)).
+Stand Firmware 2.12.0. Parameter in `code`-Schrift stehen in `firmware/common/basis.yaml` oder `steuerung.yaml` und
+gelten für alle Knoten. Namen in „Anführungszeichen“ sind Entitäten in Home Assistant oder Einstellungen, die die
+Integration je Knoten setzt ([home-assistant.md](home-assistant.md)).
 
 ## Koordinator und Teilnehmer
 
@@ -11,13 +12,13 @@ STATUS in ihrem Zeitschlitz. Fällt der Koordinator aus, übernimmt nach einer a
 nächste. Ohne andere Knoten läuft ein Knoten im Notbetrieb („Allein (Notbetrieb)“, höchstens `fallback_speed`
 = 30 % in Automatik). Einzelheiten: [bus-protokoll.md](bus-protokoll.md).
 
-**Sicherer Start:** Lüfter laufen erst mit Adresse und bekannter Phase (SYNC empfangen oder selbst Koordinator).
+**Sicherer Start:** Lüfter laufen erst mit Adresse, bestätigtem Gerätetyp und bekannter Phase (SYNC empfangen oder selbst Koordinator).
 Ausnahme: „Erkennen“ (15 s Zuluft mit 80 %).
 
 ## Lüfteransteuerung
 
-- **`drehzahl: spannung`** (Vorgabe): Die Stärke wird zur Lüfterspannung. Bis „Stärke bei Mindestspannung“ (20 %)
-  gilt „Lüfterspannung minimal“ (7,5 V), darüber linear bis 15,2 V bei 100 %. Die Richtungs-MOSFETs schalten die
+- **`drehzahl: spannung`** (Vorgabe): Die Stärke wird zur Lüfterspannung. Bis `staerke_min` (20 %)
+  gilt `spannung_min` (7,5 V), darüber linear bis 15,2 V bei 100 %. Die Richtungs-MOSFETs schalten die
   Masse des Lüfters und sind im Lauf voll an; U6 ist Hauptschalter und Schutz (Strombegrenzung ~1 A). Die
   Flussspannung der Einspeisediode wird stromabhängig gerechnet (Restfehler ≤ 0,2 V).
 - **`drehzahl: pwm`**: Die MOSFETs takten mit `pwm_frequenz` bei fester `pwm_spannung` – nur für Lüfter, die PWM
@@ -32,7 +33,7 @@ Ausnahme: „Erkennen“ (15 s Zuluft mit 80 %).
 **Wechselbedarf je Lüfter.** Jeder Lüfter beobachtet den Fühler, an dem die Luft den Speicher verlässt: bei Zuluft
 den inneren (die Zuluft wird kälter, sobald der Speicher leer ist), bei Abluft den äußeren (die Fortluft wird
 wärmer, sobald der Speicher voll ist); im Sommer umgekehrt. Nach 20 s Einschwingzeit merkt er sich den besten Wert
-dieser Richtung. Der Abfall seitdem, geteilt durch die „Wechselschwelle“ (1,5 K), ist der Wechselbedarf:
+dieser Richtung. Der Abfall seitdem, geteilt durch die `wechselschwelle` (1,5 K), ist der Wechselbedarf:
 100 % = kann wechseln, 200 % = muss.
 
 **Wer mit wem wechselt:**
@@ -111,11 +112,11 @@ Bei Frost kondensiert feuchte Abluft an der kalten Außenhaube und friert fest; 
 durch, und die Zuluft saugt die eigene Abluft wieder an. Das Abtauen bläst rechtzeitig warme Raumluft durch die
 Haube.
 
-- **Frost:** Außentemperatur unter „Abtauen unter“ (+1 °C), vorbei 1 K darüber. Die Außentemperatur kommt aus Home
+- **Frost:** Außentemperatur unter `abtau_grenze` (+1 °C), vorbei 1 K darüber. Die Außentemperatur kommt aus Home
   Assistant über den Koordinator ([Raumlogik → Eingänge](#eingänge)); fehlt sie oder ist sie älter als 30 min, gilt
   der kälteste Wert am Fühler außen in der letzten Zuluftphase.
-- **Abtauen:** mit „Abtauen bei Frost“ (je Gerät, Vorgabe aus) nach „Abtauen alle“ (30 min) Frostbetrieb: alle
-  Lüfter Abluft mit mindestens „Abtau-Stärke“ (60 %). Am Bus wie „Manuell, Abluft“, die anderen gleichen aus.
+- **Abtauen:** mit „Abtauen bei Frost“ (je Gerät, Vorgabe aus) nach `abtau_abstand` (30 min) Frostbetrieb: alle
+  Lüfter Abluft mit mindestens `abtau_staerke` (60 %). Am Bus wie „Manuell, Abluft“, die anderen gleichen aus.
 - **Ende:** alle Fühler außen 1 min über 12 °C, frühestens nach 2, spätestens nach 10 min (ohne Fühler außen 5 min).
   Endet es erst nach 10 min, kommt die Wärme nicht durch („Letztes Abtauen“ 600 s, Warnung im Log).
 - **Vorrang:** „Aus“, Lüfterfehler und „Erkennen“ verhindern bzw. brechen ab. „Jetzt abtauen“ geht auch ohne Frost.
@@ -137,8 +138,8 @@ Phasenart: Median aus 3 Abluftphasen je Lüfter, gemessen frühestens 8 min und 
 Frost, oder nach einem Stärkewechsel (dann so gesetzt, dass der Luftstrom beim alten Wert weitermacht).
 
 - **„Luftstrom“** = Median der letzten 3 Abluftphasen in % des Bezugs, der kleinere Wert beider Lüfter.
-- **Abtauen**, sobald der Luftstrom unter „Abtauen unter Luftstrom“ (70 %) fällt (frühestens 10 min nach dem
-  letzten), spätestens nach „Abtauen spätestens alle“ (120 min) Frostbetrieb, und nach „Abtauen alle“, solange kein
+- **Abtauen**, sobald der Luftstrom unter `abtau_luftstrom` (70 %) fällt (frühestens 10 min nach dem
+  letzten), spätestens nach `abtau_spaetestens` (120 min) Frostbetrieb, und nach `abtau_abstand`, solange kein
   aktueller Wert da ist. Den Anlass zeigt „Abtaugrund“.
 - Bekannte Grenze: Sonne auf der Haube erhöht k tagsüber; bei Sonnenuntergang kann deshalb einmal ein unnötiges
   Abtauen kommen.
@@ -146,7 +147,7 @@ Frost, oder nach einem Stärkewechsel (dann so gesetzt, dass der Luftstrom beim 
 ## Raumlogik (ab 2.10.0)
 
 Feuchte-Boost, lange Phasen und Beschlagschutz eines Fensters rechnet der Knoten selbst
-(`components/luefterknoten/raumlogik.cpp`, Einstellungen in `common/raumlogik.yaml`). Ab Werk ist beides aus.
+(`components/luefterknoten/raumlogik.cpp`, Einstellungen in `common/einstellungen.yaml`). Ab Werk ist beides aus.
 
 ### Eingänge
 

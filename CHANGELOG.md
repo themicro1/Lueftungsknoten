@@ -1,5 +1,21 @@
 # Changelog Firmware
 
+## 2.12.0
+- **Eine ESPHome-Datei für alle Knoten** (`lueftungsknoten.yaml`, Name mit MAC-Anhang). Was die Knoten unterscheidet,
+  richtet die Integration ab 0.7.0 ein (nur Administratoren), gespeichert im Knoten: Name, Zone mit freiem Namen,
+  Adresse, Gerätetyp, Sensoren, NTC-Abgleich, Drehrichtung, Abtauen ein/aus, Raumlogik.
+- Der Knoten schlägt Single oder Twin nach den Fühlern 3/4 vor. Bis zur Bestätigung bleiben die Lüfter aus.
+- SHT45, SCD41, SGP41 und SPS30 sind immer enthalten und je Knoten ein- und ausschaltbar. Ausgeschaltete erzeugen
+  keine Fehlermeldungen und keine Entitäten; „Automatisch“ sucht den Sensor beim Start.
+- Neue Aktionen `konfiguration`, `einstellen`, `kommando`; neue Diagnose „Einstellungen“.
+- Entfällt als Entität: alle Einstellungen, „Erkennen“ und „Neustart“ (jetzt über die Integration). „Stockwerk“ ist
+  statt einer Auswahl ein Textsensor. Nur noch in der ESPHome-Datei, für alle Knoten gleich: Wechselschwelle,
+  Mindestspannung mit Stärke, Schwellen und Zeiten des Abtauens.
+- Umstieg: Die alten Gerätedateien gelten weiter, gespeicherte Werte werden übernommen. Achtung: am Gerät geänderte
+  Werte für Wechselschwelle, Mindestspannung und Abtau-Parameter werden **nicht** übernommen
+  ([docs/inbetriebnahme.md](docs/inbetriebnahme.md#umstieg-von-211x)).
+- Busprotokoll unverändert. `common/ble-praesenz.yaml` ist nicht Teil der gemeinsamen Datei.
+
 ## 2.11.0
 - Diagnose auf Abruf: Livewerte und die letzten 24 h (Fühler, Wechselbedarf, Richtung, Luftstrom, Phasen mit
   Wärmerückgewinnung, Thread-Funkstrecke) stehen im Arbeitsspeicher und werden mit der neuen Aktion `diagnose` gelesen.

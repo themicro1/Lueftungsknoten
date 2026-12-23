@@ -1,0 +1,160 @@
+# Zusatzsensoren am I2C-Bus (ab 2.12.0 in jeder Firmware): SHT45, SCD41, SGP41 an J11/J12, SPS30 an J8
+#
+# Was gesteckt ist, wird je Knoten in der Lüftungs-Integration ein- und ausgeschaltet (common/einstellungen.yaml).
+# "Automatisch" sucht den Sensor beim Start; antwortet er, bleibt er eingeschaltet. Ausgeschaltete Sensoren spricht der
+# Knoten nicht an: keine Fehlermeldung, keine Entität. Ein eingeschalteter, der nicht antwortet, steht in "Sensoren" als
+# "fehlt". Änderungen wirken nach einem Neustart.
+#
+# J11/J12: 1 = 3,3 V, 2 = GND, 3 = SCL, 4 = SDA
+# Einbauort Temperatur/Feuchte: nicht über den Spannungsreglern im Gehäuse (Eigenerwärmung -> zu warm, zu trocken). Sitzt
+# der Sensor am Lüfter, trifft ihn in der Zuluftphase Außenluft; die Raumfeuchte zeigt die Abluftphase (die Raumlogik
+# nimmt deshalb den Höchstwert der letzten 3 min).
+substitutions:
+  sht45_temp_korrektur: "0"      # °C, falls er gegen eine Referenz zu warm/kalt misst
+  sht45_takt: "10s"
+  # Heizer gegen Kriechen bei lange sehr hoher Feuchte (> 95 %): 0 = aus, bis 0.05 = höchstens 5 % der Zeit.
+  # Während und kurz nach dem Heizen ist die Temperatur zu hoch.
+  sht45_heizer: "0.0"
+  hoehe: "638m"                  # Höhe über NN für die CO2-Kompensation
+  scd41_temp_offset: "4°C"       # Eigenerwärmung, am Gerät gegen Referenz abgleichen
+
+esphome:
+  on_boot:
+    - priority: 690              # nach common/einstellungen.yaml (700), vor den Sensoren (600)
+      then:
+        - lambda: |-
+            const bool sht = id(einst).start_sensor("sht45", "SHT45", 0x44, id(sht45_modul), id(wahl_sht45), {});
+            const bool scd = id(einst).start_sensor("scd41", "SCD41", 0x62, id(scd41_modul), id(wahl_scd41), {id(co2)});
+            id(einst).start_sensor("sgp41", "SGP41", 0x59, id(sgp41_modul), id(wahl_sgp41), {id(voc_index), id(nox_index)});
+            id(einst).start_sensor("sps30", "SPS30", 0x69, id(sps30_modul), id(wahl_sps30), {id(pm1), id(pm25), id(pm10)});
+            // sonst meldet der Treiber auch ausgeschaltet bei jedem Start "Get serial number failed" im Log
+            if (!sht)
+              id(protokoll).set_log_level("sht4x", ESPHOME_LOG_LEVEL_ERROR);
+            // Raumsensor des Knotens: SHT45, sonst SCD41 (Temperatur und Feuchte immer vom selben Sensor)
+            if (sht) {
+              id(lk).set_room_temperature(id(sht45_temperatur));
+              id(lk).set_room_humidity(id(sht45_feuchte));
+            } else if (scd) {
+              id(lk).set_room_temperature(id(scd41_temperatur));
+              id(lk).set_room_humidity(id(scd41_feuchte));
+            }
+            id(raum_aus_scd41) = scd && !sht;
+            id(raumtemperatur).set_internal(!sht && !scd);
+            id(luftfeuchte).set_internal(!sht && !scd);
+
+globals:
+  - id: raum_aus_scd41
+    type: bool
+    initial_value: "false"
+
+sensor:
+  # Raumwerte in Home Assistant, vom SHT45 oder SCD41 (deren Filter: 30-s-Mittel, dann bei Änderung >= 0,1 °C bzw.
+  # 0,5 %, sonst alle 5 min)
+  - platform: template
+    id: raumtemperatur
+    name: "Raumtemperatur"
+    icon: mdi:thermometer
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 2
+    update_interval: never
+  - platform: template
+    id: luftfeuchte
+    name: "Luftfeuchte"
+    icon: mdi:water-percent
+    unit_of_measurement: "%"
+    device_class: humidity
+    state_class: measurement
+    accuracy_decimals: 2
+    update_interval: never
+
+  - platform: sht4x
+    id: sht45_modul
+    address: 0x44
+    precision: High
+    heater_max_duty: ${sht45_heizer}
+    update_interval: ${sht45_takt}
+    temperature:
+      id: sht45_temperatur
+      internal: true
+      filters:
+        - offset: ${sht45_temp_korrektur}
+        - throttle_average: 30s
+        - or:
+            - delta: 0.1
+            - heartbeat: 300s
+      on_value:
+        - lambda: id(raumtemperatur).publish_state(x);
+    humidity:
+      id: sht45_feuchte
+      internal: true
+      filters:
+        - throttle_average: 30s
+        - or:
+            - delta: 0.5
+            - heartbeat: 300s
+      on_value:
+        - lambda: id(luftfeuchte).publish_state(x);
+
+  - platform: scd4x
+    id: scd41_modul
+    co2:
+      id: co2
+      name: "CO2"
+    temperature:
+      id: scd41_temperatur
+      internal: true
+      filters:
+        - throttle_average: 30s
+        - or:
+            - delta: 0.1
+            - heartbeat: 300s
+      on_value:
+        - lambda: if (id(raum_aus_scd41)) id(raumtemperatur).publish_state(x);
+    humidity:
+      id: scd41_feuchte
+      internal: true
+      filters:
+        - throttle_average: 30s
+        - or:
+            - delta: 0.5
+            - heartbeat: 300s
+      on_value:
+        - lambda: if (id(raum_aus_scd41)) id(luftfeuchte).publish_state(x);
+    altitude_compensation: ${hoehe}
+    temperature_offset: ${scd41_temp_offset}
+    automatic_self_calibration: true
+    measurement_mode: low_power_periodic   # 30 s Takt, weniger Eigenerwärmung
+    update_interval: 60s
+
+  - platform: sgp4x
+    id: sgp41_modul
+    voc_index:
+      id: voc_index
+      name: "VOC-Index"
+    nox_index:
+      id: nox_index
+      name: "NOx-Index"
+    compensation:                # ohne SHT45/SCD41 rechnet er mit 25 °C und 50 %
+      humidity_source: luftfeuchte
+      temperature_source: raumtemperatur
+
+  - platform: sps30              # I2C-Modus über SEL = GND
+    id: sps30_modul
+    address: 0x69
+    pm_1_0:
+      id: pm1
+      name: "PM1"
+    pm_2_5:
+      id: pm25
+      name: "PM2.5"
+    pm_10_0:
+      id: pm10
+      name: "PM10"
+    update_interval: 60s
+    idle_interval: 4min               # Sensor-Lüfter zwischen den Messungen schonen
+    auto_cleaning_interval: 604800s   # wöchentliche Reinigung
+
+luefterknoten:
+  i2c_id: bus_i2c

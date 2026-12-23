@@ -8,13 +8,23 @@ steht ab 2.9.0 in der Gerätedatei (device_type).
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome import pins
-from esphome.components import output, sensor, uart
-from esphome.const import CONF_ADDRESS, CONF_ID, CONF_OUTPUT
+from esphome.components import i2c, number, output, select, sensor, switch, text, uart
+from esphome.const import CONF_ADDRESS, CONF_ID, CONF_NUMBER, CONF_OUTPUT, CONF_TEXT
 
 DEPENDENCIES = ["uart"]
+
+
+def AUTO_LOAD(config):
+    """Aktionen "konfiguration"/"einstellen" (settings) brauchen JSON und alle Entitätsarten der Einstellungen."""
+    if config and CONF_SETTINGS in config:
+        return ["i2c", "json", "number", "select", "switch", "text"]
+    return []
+
+
 CODEOWNERS = []
 
 luefterknoten_ns = cg.esphome_ns.namespace("luefterknoten")
+Einstellungen = luefterknoten_ns.class_("Einstellungen")
 LuefterKnoten = luefterknoten_ns.class_("LuefterKnoten", cg.Component, uart.UARTDevice)
 
 CONF_FLOOR = "floor"
@@ -66,9 +76,17 @@ CONF_ROOM_TEMPERATURE = "room_temperature"
 CONF_ROOM_HUMIDITY = "room_humidity"
 CONF_COMPONENT = "component"
 CONF_NAME = "name"
+CONF_SETTINGS = "settings"
+CONF_SETTINGS_ID = "settings_id"
+CONF_I2C_ID = "i2c_id"
+CONF_KEY = "key"
+CONF_RESTART = "restart"
+CONF_SELECT = "select"
+CONF_SWITCH = "switch"
 
-# Gerätetyp (ab 2.9.0 fest in der Gerätedatei): Anzahl der Lüfter
+# Gerätetyp: Anzahl der Lüfter. offen (ab 2.12.0) = in der Integration bestätigen, bis dahin Lüfter aus
 DEVICE_TYPES = {
+    "offen": 1,
     "twin": 2,
     "single": 1,
 }
@@ -106,14 +124,24 @@ MODULE_SCHEMA = cv.Schema(
 )
 
 
-def _device_type(value):
-    """Pflichtangabe ohne Vorgabewert: fehlt die Substitution, steht hier noch "${geraetetyp}"."""
-    if isinstance(value, str) and "$" in value:
-        raise cv.Invalid(
-            "geraetetyp fehlt: in der Gerätedatei unter substitutions 'geraetetyp: twin' oder "
-            "'geraetetyp: single' eintragen"
-        )
-    return cv.one_of(*DEVICE_TYPES, lower=True)(value)
+# Einstellung, die die Integration über die Aktionen "konfiguration" und "einstellen" liest und ändert
+_SETTING_TYPES = {
+    CONF_NUMBER: number.Number,
+    CONF_SELECT: select.Select,
+    CONF_SWITCH: switch.Switch,
+    CONF_TEXT: text.Text,
+}
+SETTING_SCHEMA = cv.All(
+    cv.Schema(
+        {
+            cv.Required(CONF_KEY): cv.string_strict,
+            **{cv.Optional(key): cv.use_id(typ) for key, typ in _SETTING_TYPES.items()},
+            cv.Optional(CONF_RESTART, default=False): cv.boolean,  # wirkt erst nach einem Neustart
+        }
+    ),
+    cv.has_exactly_one_key(*_SETTING_TYPES),
+)
+
 
 # Drehzahl über die Spannung des Lüfter-Wandlers (U2, LM76003): ein gefilterter PWM-Ausgang speist
 # über einen Widerstand (optional mit Diode) Strom in den FB-Knoten und verschiebt so die Ausgangsspannung.
@@ -161,7 +189,7 @@ CONFIG_SCHEMA = (
             # Abfall der Luft hinter dem Speicher (K), der 100 % Wechselbedarf entspricht
             cv.Optional(CONF_THRESHOLD, default=1.5): cv.positive_float,
             cv.Optional(CONF_MIN_DELTA, default=3.0): cv.positive_float,
-            cv.Required(CONF_DEVICE_TYPE): _device_type,
+            cv.Optional(CONF_DEVICE_TYPE, default="offen"): cv.one_of(*DEVICE_TYPES, lower=True),
             # Auslauf vor dem Richtungswechsel: stop_time bis 30 % Stärke, darüber gleichmäßig bis stop_time_max
             # bei 100 % (ab 2.9.0; weggelassen = immer stop_time)
             cv.Optional(CONF_STOP_TIME, default="2s"): cv.positive_time_period_milliseconds,
@@ -182,6 +210,10 @@ CONFIG_SCHEMA = (
             cv.Optional(CONF_SPEED_CONTROL): cv.one_of("spannung", "voltage", "pwm", lower=True),
             # nur zur Anzeige in der Diagnose "Konfiguration": Takt der Richtungs-MOSFETs (steht an den ledc-Ausgängen)
             cv.Optional(CONF_PWM_FREQUENCY): cv.frequency,
+            cv.GenerateID(CONF_SETTINGS_ID): cv.declare_id(Einstellungen),
+            cv.Optional(CONF_SETTINGS): cv.ensure_list(SETTING_SCHEMA),
+            # Bus der Zusatzsensoren, um sie beim Start zu suchen
+            cv.Optional(CONF_I2C_ID): cv.use_id(i2c.I2CBus),
             cv.Optional(CONF_MODULES, default=[]): cv.ensure_list(MODULE_SCHEMA),
             # Raumsensor des Knotens (setzt das Sensorpaket SHT45/SCD41): Temperatur als Bezug für den
             # Wärmebereitstellungsgrad (ab 2.9.2), Temperatur und Feuchte für die Raumlogik (ab 2.10.0).
@@ -235,6 +267,8 @@ async def to_code(config):
         cg.add(var.set_fan(idx, dir1, dir2, inner, outer))
 
     cg.add(var.set_fan_count(DEVICE_TYPES[config[CONF_DEVICE_TYPE]]))
+    if config[CONF_DEVICE_TYPE] == "offen":
+        cg.add(var.set_type_confirmed(False))
 
     if CONF_FAULT_PIN in config:
         fault_pin = await cg.gpio_pin_expression(config[CONF_FAULT_PIN])
@@ -295,3 +329,13 @@ async def to_code(config):
     if CONF_ROOM_HUMIDITY in config:
         hum = await cg.get_variable(config[CONF_ROOM_HUMIDITY])
         cg.add(var.set_room_humidity(hum))
+
+    if CONF_SETTINGS in config:
+        cg.add_define("USE_LUEFTERKNOTEN_EINSTELLUNGEN")
+        settings = cg.new_Pvariable(config[CONF_SETTINGS_ID])
+        cg.add(settings.set_parent(var))
+        if CONF_I2C_ID in config:
+            cg.add(settings.set_bus(await cg.get_variable(config[CONF_I2C_ID])))
+        for item in config[CONF_SETTINGS]:
+            entity = await cg.get_variable(item[next(k for k in _SETTING_TYPES if k in item)])
+            cg.add(settings.add(item[CONF_KEY], entity, item[CONF_RESTART]))

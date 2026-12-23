@@ -2,12 +2,12 @@
 # Hardware: ESP32-C6-WROOM-1-N8, Platine "luefterknoten-steuerung"
 
 substitutions:
-  # Pflicht in der Gerätedatei, hier bewusst ohne Vorgabe (ab 2.9.0):
-  #   geraetetyp: twin | single     Twin = zwei Lüfter, NTC 3/4; Single = ein Lüfter
+  # Diese Vorgaben gelten für alle Knoten. Was je Knoten verschieden ist, richtet die Lüftungs-Integration ein
+  # (common/einstellungen.yaml).
   pwm_frequenz: "40kHz"          # Takt der Richtungs-MOSFETs (nur bei drehzahl: pwm wirksam; ab 2.9.0 nur hier)
   pwm_min: "0.15"                # Mindest-Tastgrad, unter dem der Motor nicht sicher anläuft
   ntc_b: "3950"                  # MF52D 10K 3950 (B25/50); Molex 2152743607 wäre 3964
-  # Je Gerät in der Gerätedatei überschreibbar (substitutions dort haben Vorrang):
+  # In lueftungsknoten.yaml für alle Knoten überschreibbar (substitutions dort haben Vorrang):
   drehzahl: "spannung"           # spannung = über die Lüfterspannung (inVENTer, Nacharbeit 7)
                                  # pwm      = MOSFETs takten (für Lüfter, die PWM vertragen)
   pwm_spannung: "15.2"           # nur bei drehzahl: pwm – feste Lüfterspannung beim Takten (Nacharbeit 7)
@@ -16,19 +16,25 @@ substitutions:
   richtungswechsel: "frei"       # frei      = jedes Single für sich, Partner aus der Gegenrichtung je Wechsel neu
                                  # paare     = feste Paare nach Adresse (1.+2., 3.+4. … Single des Stockwerks)
                                  # gemeinsam = alle Single-Geräte gleichzeitig
-  wechselschwelle: "1.5"         # K Abfall der Luft hinter dem Speicher = Wechselbedarf 100 % (Startwert, in HA änderbar)
+  wechselschwelle: "1.5"         # K Abfall der Luft hinter dem Speicher = Wechselbedarf 100 % 
   # Auslauf vor dem Richtungswechsel (ab 2.9.0): bis 30 % Stärke auslauf_min, darüber gleichmäßig länger
   # bis auslauf_max bei 100 %; danach 0,5 s Totzeit und Hochlauf
   auslauf_min: "2s"
   auslauf_max: "4s"
   # Außentemperatur und -feuchte kommen ab 2.10.0 nicht mehr über eine Entität, sondern über die Aktion
   # "aussenluft" (Home Assistant an den Koordinator, der sie am Bus weitergibt; siehe api: unten).
-  # NTC-Abgleich (°C): gehört zum Einbauort, nicht zur Platine. Wird beim ersten Start einer
-  # neuen Platine übernommen; später geänderte Werte aus Home Assistant bleiben auf der Platine.
-  ntc1_abgleich: "0"
-  ntc2_abgleich: "0"
-  ntc3_abgleich: "0"
-  ntc4_abgleich: "0"
+  # Lüfterspannung (nur bei drehzahl: spannung)
+  spannung_min: "7.5"            # V bei staerke_min und darunter; 100 % = 15,2 V
+  staerke_min: "20"              # %, ab hier steigt die Spannung
+  # Abtauen der Außenhaube (docs/steuerung.md, "Abtauen"); ein- und ausschalten je Knoten in der Integration.
+  # Bei Frost nach jeweils abtau_abstand Minuten Betrieb alle Lüfter Abluft mit mindestens abtau_staerke, bis die Fühler
+  # außen warm sind (2–10 min). Mit "Abtauen nach Luftstrom" taut er ab, sobald der Luftstrom unter abtau_luftstrom
+  # fällt, spätestens nach abtau_spaetestens; abtau_abstand gilt dann nur, solange es keinen Luftstrom-Wert gibt.
+  abtau_grenze: "1"              # °C außen, darunter Frost
+  abtau_abstand: "30"            # min
+  abtau_staerke: "60"            # %
+  abtau_spaetestens: "120"       # min
+  abtau_luftstrom: "70"          # %
 
 esphome:
   name: ${name}
@@ -36,7 +42,7 @@ esphome:
   name_add_mac_suffix: ${mac_suffix}   # eine Firmware für alle: Name bekommt die letzten 6 Stellen der MAC
   project:
     name: eigenbau.luefterknoten
-    version: "2.11.0"
+    version: "2.12.0"
   includes:
     - common/thread_diag.h       # Thread-Funkstrecke (bester Nachbar) für die Diagnose
 
@@ -54,6 +60,8 @@ external_components:
     components: [luefterknoten]
 
 logger:
+  id: protokoll
+  runtime_tag_levels: true       # common/sensoren.yaml stellt ausgeschaltete Sensoren still
   hardware_uart: USB_SERIAL_JTAG
   level: INFO
 
@@ -214,8 +222,8 @@ output:
     frequency: 20kHz
 
 # ---------------- NTC 1–4 ----------------
-# Immer alle vier eingelesen; beim Single sind NTC 3/4 offen und in Home Assistant ausgeblendet (ab 2.9.0).
-# Abgleich je Fühler über die Zahlen "NTC x Abgleich" in Home Assistant (common/steuerung.yaml).
+# Immer alle vier eingelesen; beim Single sind NTC 3/4 offen und in Home Assistant ausgeblendet (daran erkennt der
+# Knoten auch, welchen Gerätetyp er vorschlägt). Abgleich je Fühler: common/einstellungen.yaml.
 # Ab 2.9.2 je Fühler drei Stufen: der Messwert (alle 2 s, Median aus 5, Abgleich; intern), daraus die
 # Steuerung (wie bis 2.9.1 bei Änderung >= 0,2 K, sonst jede Minute; intern, id luefterX_innen/aussen) und
 # getrennt davon Home Assistant. Ab 2.11.0 meldet der Knoten je Fühler Minimum und Maximum über 10 min aus den
@@ -379,8 +387,8 @@ sensor:
           - throttle: 60s
   - platform: copy
     source_id: ntc3_temperatur
+    id: ntc3_min
     name: "Lüfter 2 innen Minimum 10 min"
-    internal: ${ (geraetetyp | default('')) | lower != 'twin' }
     filters:
       - min:                     # 300 Messwerte im 2-s-Takt
           window_size: 300
@@ -388,8 +396,8 @@ sensor:
           send_first_at: 300
   - platform: copy
     source_id: ntc3_temperatur
+    id: ntc3_max
     name: "Lüfter 2 innen Maximum 10 min"
-    internal: ${ (geraetetyp | default('')) | lower != 'twin' }
     filters:
       - max:                     # 300 Messwerte im 2-s-Takt
           window_size: 300
@@ -438,8 +446,8 @@ sensor:
           - throttle: 60s
   - platform: copy
     source_id: ntc4_temperatur
+    id: ntc4_min
     name: "Lüfter 2 außen Minimum 10 min"
-    internal: ${ (geraetetyp | default('')) | lower != 'twin' }
     filters:
       - min:                     # 300 Messwerte im 2-s-Takt
           window_size: 300
@@ -447,8 +455,8 @@ sensor:
           send_first_at: 300
   - platform: copy
     source_id: ntc4_temperatur
+    id: ntc4_max
     name: "Lüfter 2 außen Maximum 10 min"
-    internal: ${ (geraetetyp | default('')) | lower != 'twin' }
     filters:
       - max:                     # 300 Messwerte im 2-s-Takt
           window_size: 300

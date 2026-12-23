@@ -1,57 +1,18 @@
-# Lüfterknoten – ein Projekt für alle 14 Geräte (Single und Twin)
+# Lüfterknoten – das Projekt, eingebunden von lueftungsknoten.yaml (eine Datei für alle Knoten, ab 2.12.0)
 #
-# Diese Datei wird nicht selbst gebaut, sondern von der Gerätedatei je Knoten eingebunden. Adresse,
-# Stockwerk, Richtungstausch und NTC-Abgleich werden einmalig in Home Assistant eingestellt (Geräteseite
-# -> Konfiguration) und im Knoten gespeichert. Was zur Firmware gehört, steht in der Gerätedatei.
+# Einstellungen für alle Knoten: substitutions in common/basis.yaml und common/sensoren.yaml.
+# Einstellungen je Knoten:       Lüftungs-Integration in Home Assistant (common/einstellungen.yaml).
 #
-# ── Gerätedatei je Knoten (Beispiel D 4) ───────────────────────────────────────────────────────────
-# substitutions:
-#   name: d-4-lueftung-bb3884
-#   friendly_name: D 4 Lüftung bb3884
-#   mac_suffix: "false"
-#   geraetetyp: twin                  # PFLICHT: twin | single (kein Vorgabewert)
-# packages:
-#   projekt: !include lueftung.yaml
-#   sht45: !include common/sensor-sht45.yaml   # nur wenn gesteckt
+# Gerätedateien aus der Zeit davor (eine je Knoten, z. B. d-4-lueftung-bb3884.yaml) gelten weiter: "geraetetyp" wird beim
+# ersten Start übernommen, die eingebundenen Sensorpakete sind leer, Sensoren findet der Knoten selbst. Nach einem Start mit
+# 2.12.0 kann der Knoten auf die gemeinsame Datei wechseln; die Einstellungen bleiben, nur der Netzwerkname ändert sich.
 #
-# ── Einstellungen (substitutions in der Gerätedatei; Vorgabe rechts, siehe common/basis.yaml) ───────
-#   drehzahl: spannung                # spannung | pwm (MOSFETs takten, für Lüfter, die PWM vertragen)
-#   pwm_frequenz: 40kHz               # nur bei pwm: Takt der Richtungs-MOSFETs
-#   pwm_spannung: "15.2"              # nur bei pwm: feste Lüfterspannung beim Takten (Nacharbeit 7)
-#   pwm_min: "0.15"                   # Mindest-Tastgrad, darunter läuft der Motor nicht sicher an
-#   wechselschwelle: "1.5"            # K, Startwert (in HA änderbar)
-#   auslauf_min: 2s                   # Auslauf vor dem Richtungswechsel bis 30 % Stärke
-#   auslauf_max: 4s                   # ... bei 100 %, dazwischen gleichmäßig
-#   ntc1_abgleich … ntc4_abgleich: "0"   # °C, nur Startwert für eine neue Platine
-#   richtungswechsel: frei            # frei | paare | gemeinsam – gilt vom Koordinator, je Stockwerk gleich
-#                                     # lassen (am besten nur in common/basis.yaml ändern)
+# Meldungen an Home Assistant: Raumtemperatur/Feuchte als 30-s-Mittel, dann bei Änderung (0,1 K / 0,5 %), sonst alle 5 min.
+# "Lüfterstärke aktuell" = Sollstärke. Lüftertemperaturen: Minimum und Maximum je 10 min. WRG und Phasendauer:
+# 10-min-Mittel, dazu das WRG-Tagesmittel (alle 15 min). Livewerte und der Verlauf der letzten 24 h stehen nur im
+# Arbeitsspeicher und werden bei Bedarf gelesen (common/diagnose.yaml).
 #
-# ── Zusatzpakete (packages in der Gerätedatei; Standard: keins) ────────────────────────────────────
-#   sht45: !include common/sensor-sht45.yaml   # Temperatur/Feuchte (Optionen: sht45_… in der Datei)
-#   scd41: !include common/sensor-scd41.yaml   # CO2/Temperatur/Feuchte (hoehe, scd41_temp_offset)
-#   sgp41: !include common/sensor-sgp41.yaml   # VOC/NOx – braucht SHT45 oder SCD41 (sgp41_kompensation)
-#   sps30: !include common/sensor-sps30.yaml   # Feinstaub an J8
-#   ble:   !include common/ble-praesenz.yaml   # BLE-Präsenz (teilt das Funkteil mit Thread)
-#   SHT45 und SCD41 zusammen: die Namen eines der beiden ändern (z. B. scd41_feuchte_name: "SCD41 Luftfeuchte").
-#
-# Die Diagnosen "Konfiguration" und "Sensoren" zeigen in Home Assistant, was eine Firmware enthält.
-#
-# ── Meldungen an Home Assistant ────────────────────────────────────────────────────────────────────
-# Raumtemperatur/Feuchte: 30-s-Mittel, dann bei Änderung (0,1 K / 0,5 %), sonst alle 5 min. "Lüfterstärke
-# aktuell" = Sollstärke. Lüftertemperaturen: Minimum und Maximum je 10 min. WRG und Phasendauer: 10-min-Mittel, dazu
-# das WRG-Tagesmittel (alle 15 min). Livewerte und der Verlauf der letzten 24 h stehen nur im Arbeitsspeicher und
-# werden bei Bedarf gelesen (ab 2.11.0, common/diagnose.yaml).
-#
-# ── Läuft auf dem Knoten (ab 2.10.0) ─────────────────────────────────────────────────────────────
-# Raumlogik (common/raumlogik.yaml): Feuchte-Boost, lange Phasen, Fensterschutz; Vorgabe aus ("Feuchte-Boost",
-# "Beschlagschutz" auf der Geräteseite). Was der Knoten nicht misst, sendet HA per Aktion (common/basis.yaml, api):
-#   esphome.<knoten>_aussenluft(temperatur, feuchte)   nur an den Koordinator, er verteilt es am Bus
-#   esphome.<knoten>_raumwerte(temperatur, feuchte)    nur an Knoten ohne SHT45/SCD41
-#   esphome.<knoten>_anwesenheit(anwesend)
-# Ersetzt den homeassistant-Sensor für die Außentemperatur (substitution aussentemperatur) und
-# common/raumtemperatur-ha.yaml (bis 2.9.3).
-#
-# Allgemeine Gerätedateien zum ersten Flashen: lueftung-single.yaml, lueftung-twin.yaml (Name mit MAC-Anhang).
+# Was der Knoten nicht misst (Außenluft, Raumwerte, Anwesenheit), sendet Home Assistant per Aktion (common/basis.yaml, api).
 
 substitutions:
   name: lueftung
@@ -63,3 +24,5 @@ packages:
   steuerung: !include common/steuerung.yaml
   raumlogik: !include common/raumlogik.yaml
   diagnose: !include common/diagnose.yaml
+  einstellungen: !include common/einstellungen.yaml
+  sensoren: !include common/sensoren.yaml

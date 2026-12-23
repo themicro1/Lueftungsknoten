@@ -22,7 +22,7 @@ Die Home-Assistant-Integration für die Knoten entsteht in einem eigenen Reposit
 
 | Teil | Stand |
 |---|---|
-| Firmware | **2.10.2** – Raumlogik (Feuchte-Boost, Beschlagschutz) läuft auf dem Knoten, Werte aus HA per API-Aktion, Außenluft über den Bus ([CHANGELOG](CHANGELOG.md)) |
+| Firmware | **2.12.0** – eine Datei für alle Knoten, Einrichtung über die Home-Assistant-Integration, Diagnose auf Abruf, Raumlogik auf dem Knoten ([CHANGELOG](CHANGELOG.md)) |
 | Platine | Prototypen in Betrieb; die gebaute Revision braucht 7 Nacharbeiten vor dem ersten Einschalten ([platine/README.md](platine/README.md)) |
 | Gehäuse | v2 für die 100 × 100-mm-Platine |
 | Betrieb | erster Twin-Knoten im Dauerbetrieb, weitere Knoten in Inbetriebnahme |
@@ -32,10 +32,10 @@ Die Home-Assistant-Integration für die Knoten entsteht in einem eigenen Reposit
 ```bash
 cd firmware
 cp secrets.example.yaml secrets.yaml        # Thread-Datensatz (TLV) und API-Schlüssel eintragen
-esphome run lueftung-single.yaml            # erstes Flashen per USB (J9), Knoten meldet sich als "Lüftung xxxxxx"
+esphome run lueftungsknoten.yaml            # Single und Twin; erstes Flashen per USB (J9), Knoten meldet sich als "Lüftung xxxxxx"
 ```
 
-Danach Adresse und Stockwerk in Home Assistant einstellen – Ablauf in [docs/inbetriebnahme.md](docs/inbetriebnahme.md).
+Danach Zone, Adresse und Gerätetyp über die Integration einrichten – Ablauf in [docs/inbetriebnahme.md](docs/inbetriebnahme.md).
 
 ## Sicherheit
 

@@ -2,7 +2,7 @@
 
 Jeder Knoten ist ein ESPHome-Gerät (Thread, verschlüsselte API). Diese Seite beschreibt, was ein Knoten anbietet
 und was er von Home Assistant erwartet – auch als Schnittstelle für die Integration
-[HA-Lueftungsknoten](https://github.com/themicro1/HA-Lueftungsknoten). Stand Firmware 2.11.0.
+[HA-Lueftungsknoten](https://github.com/themicro1/HA-Lueftungsknoten). Stand Firmware 2.12.0.
 
 ## API-Aktionen
 
@@ -15,6 +15,7 @@ z. B. `esphome.d_4_lueftung_bb3884_aussenluft`).
 | `raumwerte` | `temperatur` (float, °C), `feuchte` (float, % rF) | an jeden Knoten mit bekannter Quelle, auch mit eigenem SHT45/SCD41 (der hat Vorrang; ab 2.10.2 Ersatz, wenn er ausfällt); beide Werte vom selben Gerät (z. B. Raumthermostat), nie vom Knoten selbst | alle 5 min und bei Änderung |
 | `anwesenheit` | `anwesend` (bool) | an Knoten mit Raumlogik | bei Änderung und alle 5 min |
 | `diagnose` (ab 2.11.0, nur mit Antwort) | `teil` (string), `ab` (int) | an jeden Knoten | nur bei Bedarf, siehe [Diagnose auf Abruf](#diagnose-auf-abruf) |
+| `konfiguration`, `einstellen`, `kommando` (ab 2.12.0) | siehe [unten](#einrichtung-über-die-integration) | an jeden Knoten | beim Einrichten |
 
 - Jeder Wert gilt **30 min**; danach rechnet der Knoten ohne ihn (siehe [steuerung.md](steuerung.md#fehlende-werte)).
 - **Unbekannt** senden: einen Wert außerhalb des gültigen Bereichs (z. B. `-999`).
@@ -81,8 +82,8 @@ actions:
 
 ## Entitäten
 
-Namen wie in Home Assistant angezeigt (Entity-ID = Gerätename + Entitätsname). Sensor-Entitäten gibt es nur mit
-ihrem Paket; beim Single fehlen alle Entitäten des zweiten Lüfters.
+Namen wie in Home Assistant angezeigt (Entity-ID = Gerätename + Entitätsname). Sensor-Entitäten gibt es nur bei
+eingeschaltetem Sensor; beim Single fehlen alle Entitäten des zweiten Lüfters.
 
 ### Bedienung
 
@@ -93,12 +94,12 @@ ihrem Paket; beim Single fehlen alle Entitäten des zweiten Lüfters.
 | Richtung manuell | select | Wechselbetrieb / Zuluft / Abluft |
 | Stärke manuell | number | % |
 | Stärke Stockwerk | number | gemeinsamer Sollwert, über den Bus an alle Knoten des Stockwerks |
+| Boost-Stärke | number | % |
 | Boost | switch | Überlagerung mit mindestens „Boost-Stärke“, endet spätestens nach 8 h |
 | Lange Phasen | switch | Wechsel erst nach `max_period`, endet mit dem Boost |
 | Mindeststärke | number | 0 = aus |
 | Mindeststärke Grund | text | erscheint im „Zustand“, solange die Mindeststärke wirkt |
 | Jetzt abtauen | button | einmal abtauen, auch ohne Frost |
-| Erkennen | button | 15 s Zuluft mit 80 % (Einbauort finden) |
 
 ### Zustand und Messwerte
 
@@ -109,40 +110,61 @@ ihrem Paket; beim Single fehlen alle Entitäten des zweiten Lüfters.
 | Lüfterstärke aktuell | Sollstärke, die der Knoten fährt (Boost, Mindeststärke, Abtauen eingerechnet) |
 | Luftbilanz Stockwerk | Rest-Ungleichgewicht in % eines Single-Geräts, + = mehr Zuluft |
 | Lüfter x innen / außen Minimum / Maximum 10 min | NTC-Fühler, kleinster und größter Messwert je 10 min (Langzeitstatistik) |
-| Raumtemperatur, Luftfeuchte, CO2, VOC, NOx, PM … | Raumsensoren (Pakete) |
+| Raumtemperatur, Luftfeuchte, CO2, VOC, NOx, PM … | Raumsensoren |
 | Taupunkt, Taupunktabstand außen, Fenster Randtemperatur, Fenster Taupunktreserve | Raumlogik (5-min-Mittel) |
 | Feuchte hoch, Außenluft trockener, Fenster Beschlaggefahr, Fenster nass, Fenster trocknen | Raumlogik (binär); „Fenster nass“ ab 2.10.1 ohne Geräteklasse, damit es nicht als Wassermelder unter „Sicherheit“ erscheint |
 | Frost, Abtauen, Letztes Abtauen, Abtaugrund | Abtauen |
 | Phasendauer Mittel 10 min | Richtungswechsel (Langzeitstatistik); unbekannt ohne Wechselbetrieb |
 | WRG Lüfter x Mittel 10 min / Tagesmittel | Wärmerückgewinnung (Langzeitstatistik) |
 
-### Konfiguration (Kategorie „Konfiguration“)
-
-| Entität | Werte | Bedeutung |
-|---|---|---|
-| Adresse | 0–14 | im ganzen Haus eindeutig, 0 = nicht eingerichtet (Knoten bleibt still) |
-| Stockwerk | Unten / Oben | Bus-Kennung |
-| Lüfter 1/2 Richtung tauschen | aus / ein | aus: DIR1 = Zuluft |
-| NTC 1–4 Abgleich | −5 … +5 °C | Korrektur je Fühler |
-| Lüfterspannung minimal, Stärke bei Mindestspannung | 5–14 V, 0–90 % | Spannungskennlinie (nur `drehzahl: spannung`) |
-| Wechselschwelle | 0,3–5 K | Abfall hinter dem Speicher = 100 % Wechselbedarf |
-| Boost-Stärke, Entfeuchten-Stärke, Turbo-Stärke | % | |
-| Abtauen bei Frost, Abtauen alle, Abtauen unter, Abtau-Stärke | | festes Abtauen |
-| Abtauen nach Luftstrom, Abtauen spätestens alle, Abtauen unter Luftstrom | | Abtauen nach Bedarf |
-| Feuchte-Boost, Beschlagschutz | Aus / Nur Automatik / Immer | Raumlogik erlauben |
-| Boost ab/bis Feuchte, Boost Nachlauf, Boost Taupunktabstand, Boost-Stärke mit/ohne Anwesenheit, Lange Phasen ab Feuchte | | Feuchte-Boost |
-| Fenster Randfaktor, Beschlaggefahr unter Reserve, Fenster nass unter Reserve, Fenster trocknen ab Feuchte, Stärke gegen Beschlag, Stärke bei nassem Fenster, Fenster trocknen höchstens | | Beschlagschutz |
-
-Die Werte stehen im Flash des Knotens und überstehen Neustart, Stromausfall und OTA. Gespeichert wird unter einem
-Schlüssel aus dem Entitätsnamen: Wer Namen in den YAML-Dateien ändert, verliert die Werte.
-
 ### Diagnose
 
 Gerät, Hostname, Busrolle (Koordinator / Teilnehmer / Allein (Notbetrieb) / Suche / Nicht konfiguriert), Teilnehmer
 am Bus, Adresskonflikt, Konfiguration (Version · Gerätetyp · Drehzahl · Auslauf · Richtungswechsel · Abtauen · Netz),
-Sensoren (eingebundene Pakete, gefunden/fehlt), Eingänge (Herkunft der Raumlogik-Werte), Lüfterfehler,
+Stockwerk (Name der Zone), Einstellungen (kurzes Abbild), Sensoren (eingeschaltet, gefunden/fehlt), Eingänge (Herkunft der Raumlogik-Werte), Lüfterfehler,
 Lüfterspannung, Thread Signal/Linkqualität/Partitionswechsel/Anmeldeversuche/Rolle/Kanal, Laufzeit, Freier Speicher,
 Schleifenzeit.
+
+## Einrichtung über die Integration
+
+Ab 2.12.0 sind die Einstellungen eines Knotens keine Entitäten mehr. Die Integration liest und schreibt sie über drei
+Aktionen, nur für Administratoren. Home Assistant selbst prüft beim direkten Aufruf der ESPHome-Aktionen keine
+Adminrechte.
+
+| Aktion | Felder | Antwort |
+|---|---|---|
+| `konfiguration` | – | `format` (1), `werte` {Schlüssel: Wert}, `grenzen` {Schlüssel: [min, max, Schritt]}, `sensoren` {Schlüssel: {`gefunden`, `an`, `fehlt`}}, `vorschlag_typ` (1 Single, 2 Twin), `neustart_noetig` |
+| `einstellen` | `werte` (string, JSON-Objekt) | `ok`, `fehler` {Schlüssel: Text}, `neustart_noetig` |
+| `kommando` | `befehl` (string): `erkennen` (15 s Zuluft mit 80 %) oder `neustart` | keine |
+
+```yaml
+action: esphome.lueftung_bb3884_einstellen
+data: {werte: '{"adresse": 4, "typ": 2, "sht45": 1}'}
+response_variable: antwort
+```
+
+`einstellen` übernimmt **alles oder nichts**: Ist ein Wert ungültig, ändert sich nichts. Nicht genannte Schlüssel
+bleiben. Die Werte stehen im Flash und überstehen Neustart, Stromausfall und OTA.
+
+| Schlüssel | Werte | Bedeutung |
+|---|---|---|
+| `name` | Text | Anzeigename; die Integration übernimmt ihn für das Gerät |
+| `zone`, `zone_name` | 0–255, Text | Bus-Kennung und Name des Stockwerks; Knoten mit gleicher Kennung gehören zusammen (0 Unten, 1 Oben aus 2.11.x) |
+| `adresse` | 0–14 | im ganzen Haus eindeutig, 0 = nicht eingerichtet (Knoten bleibt still) |
+| `typ` ¹ | 0 offen, 1 Single, 2 Twin | bei „offen“ bleiben die Lüfter aus |
+| `sht45`, `scd41`, `sgp41`, `sps30` ¹ | 0 automatisch, 1 an, 2 aus | automatisch: beim Start suchen, gefunden → an |
+| `tausch_1`, `tausch_2` | 0 / 1 | Drehrichtung tauschen; 0: DIR1 = Zuluft |
+| `ntc1_abgleich` … `ntc4_abgleich` | −5 … +5 °C | Korrektur je Fühler |
+| `abtauen`, `abtauen_luftstrom` | 0 / 1 | Abtauen bei Frost, Abtauen nach Luftstrom |
+| `entfeuchten_staerke`, `turbo_staerke` | % | Betriebsarten Entfeuchten und Turbo |
+| `feuchte_boost`, `beschlagschutz` | 0 Aus, 1 Nur Automatik, 2 Immer | Raumlogik erlauben |
+| `boost_ab_feuchte`, `boost_bis_feuchte`, `boost_nachlauf`, `boost_taupunktabstand`, `boost_staerke_anwesend`, `boost_staerke_abwesend`, `lange_phasen_ab_feuchte` | %, min, K | Feuchte-Boost |
+| `fenster_randfaktor`, `beschlag_unter_reserve`, `nass_unter_reserve`, `trocknen_ab_feuchte`, `staerke_beschlag`, `staerke_nass`, `trocknen_hoechstens` | –, K, %, h | Beschlagschutz |
+
+¹ wirkt nach einem Neustart (`neustart_noetig`).
+
+Für alle Knoten gleich und nur in der ESPHome-Datei: Wechselschwelle, Mindestspannung mit Stärke, Schwellen und Zeiten
+des Abtauens ([../firmware/README.md](../firmware/README.md#eine-datei-für-alle-knoten)).
 
 ## Diagnose auf Abruf
 
@@ -186,6 +208,9 @@ Nach dem Update von 2.10.x auf 2.11.0 bleiben die entfallenen Entitäten in Home
 bereitgestellt“ stehen (Lüfter x innen/außen, Letzte Phase, Letzter Zyklus, Wechselbedarf, Luftstrom, Richtung Lüfter
 x, WRG Lüfter x letzte Phase/Zuluft/Abluft/Außenluft, Thread Router-Nachbarn/Sendewiederholungen/Kanal belegt). Ihr
 Verlauf bleibt, bis sie gelöscht werden.
+
+Nach dem Update auf 2.12.0 gilt dasselbe für alle Einstellungen der früheren Kategorie „Konfiguration“ außer
+„Boost-Stärke“, für die Auswahl „Stockwerk“ (jetzt Textsensor) und für „Erkennen“ und „Neustart“.
 
 ## Vorrang eigener Automationen
 

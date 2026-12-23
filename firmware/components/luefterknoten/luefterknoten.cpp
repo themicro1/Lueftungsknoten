@@ -183,6 +183,9 @@ void LuefterKnoten::reset_bus_state_() {
 void LuefterKnoten::set_address(uint8_t a) {
   if (a > MAX_ADDRESS)
     a = 0;
+  this->address_set_ = a;
+  if (!this->type_confirmed_)
+    a = 0;
   if (a == this->address_)
     return;
   this->address_ = a;
@@ -211,6 +214,15 @@ void LuefterKnoten::set_fan_count(uint8_t n) {
     return;
   this->fan_count_ = n;
   ESP_LOGI(TAG, "Gerätetyp: %s", n >= 2 ? "Twin" : "Single");
+}
+
+void LuefterKnoten::set_type_confirmed(bool ok) {
+  this->type_confirmed_ = ok;
+  this->set_address(this->address_set_);
+}
+
+std::string LuefterKnoten::get_floor_name() const {
+  return this->floor_name_.empty() ? floor_name(this->floor_) : this->floor_name_;
 }
 
 void LuefterKnoten::set_dir_swap(uint8_t fan, bool swap) {
@@ -829,8 +841,8 @@ std::string LuefterKnoten::get_dir_name(uint8_t fan) const {
 
 std::string LuefterKnoten::get_info() const {
   if (this->address_ == 0)
-    return "Nicht konfiguriert";
-  return floor_name(this->floor_) + " · Adresse " + std::to_string(this->address_) + " · " +
+    return this->type_confirmed_ ? "Nicht konfiguriert" : "Nicht konfiguriert · Gerätetyp nicht bestätigt";
+  return this->get_floor_name() + " · Adresse " + std::to_string(this->address_) + " · " +
          (this->fan_count_ >= 2 ? "Twin" : "Single");
 }
 
@@ -860,7 +872,7 @@ std::string LuefterKnoten::get_config_text() const {
   s += ESPHOME_PROJECT_VERSION;
   s += " · ";
 #endif
-  s += this->fan_count_ >= 2 ? "Twin" : "Single";
+  s += !this->type_confirmed_ ? "Typ offen" : this->fan_count_ >= 2 ? "Twin" : "Single";
   float v_max = NAN, v_floor = NAN;
   if (this->volt_out_ != nullptr)
     this->voltage_limits_(v_max, v_floor);

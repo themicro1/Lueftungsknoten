@@ -33,8 +33,8 @@
 | Außentemperatur/-feuchte | Home Assistant → Koordinator → Bus → alle Knoten |
 | Raumtemperatur/-feuchte | eigener Sensor am Knoten; ohne ihn oder bei Ausfall Home Assistant |
 | Anwesenheit im Raum | Home Assistant (z. B. Licht an) |
-| Adresse, Stockwerk, Richtungstausch, NTC-Abgleich | einmal in Home Assistant eingestellt, im Flash des Knotens gespeichert |
-| Gerätetyp, Sensoren, Drehzahl-Art | Gerätedatei je Knoten (Firmware-Build) |
+| Name, Stockwerk, Adresse, Gerätetyp, Sensoren, Richtungstausch, NTC-Abgleich, Raumlogik | einmal über die Integration eingestellt, im Flash des Knotens gespeichert |
+| Drehzahl-Art, Wechselschwelle, Mindestspannung, Abtau-Parameter | ESPHome-Datei, für alle Knoten gleich (Firmware-Build) |
 
 ## Ausfallverhalten
 
