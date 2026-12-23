@@ -14,6 +14,8 @@
 - Umstieg: Die alten Gerätedateien gelten weiter, gespeicherte Werte werden übernommen. Achtung: am Gerät geänderte
   Werte für Wechselschwelle, Mindestspannung und Abtau-Parameter werden **nicht** übernommen
   ([docs/inbetriebnahme.md](docs/inbetriebnahme.md#umstieg-von-211x)).
+- Behoben: Nach einem Neustart während eines Feuchte-Boosts lief der Boost bei einer Feuchte unter „Boost ab Feuchte“
+  weiter, bis die Höchstdauer (8 h) um war. Jetzt endet er wie sonst unter „Boost bis Feuchte“ nach dem Nachlauf.
 - Busprotokoll unverändert. `common/ble-praesenz.yaml` ist nicht Teil der gemeinsamen Datei.
 
 ## 2.11.0

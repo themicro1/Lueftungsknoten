@@ -81,6 +81,16 @@ RaumAusgang Raumlogik::tick(uint32_t now, const RaumEingang &in) {
   const bool logik_aktiv = c.boost_vorrang != VORRANG_AUS || c.fenster_vorrang != VORRANG_AUS;
 
   // ---- Feuchte-Boost ----
+  // Ein Boost, der einen Neustart überstanden hat, gehört wieder der Raumlogik. Sonst wäre er bei einer Feuchte zwischen
+  // "Boost bis" und "Boost ab" erst nach der Höchstdauer zu Ende.
+  if (!this->start_geprueft_ && !std::isnan(this->rh_max_)) {
+    this->start_geprueft_ = true;
+    if (in.boost && boost_erlaubt) {
+      this->hoch_ = this->rh_max_ >= c.boost_aus;
+      this->bedingung_ = true;  // ist es schon trocken, beginnt jetzt der Nachlauf
+      this->eigener_boost_ = true;
+    }
+  }
   const bool bedingung = this->hoch_ && this->trockener_;
   // Fällt der Außenwert weg, gilt "Außenluft trockener" als erfüllt – das allein startet aber keinen Boost
   const bool aussen_weg = std::isnan(in.aussen_tp) && !this->aussen_tp_fehlte_;

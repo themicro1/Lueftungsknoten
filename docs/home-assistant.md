@@ -204,13 +204,12 @@ mit `satz` weiter und übergeht, was er nicht kennt.
 Ein Twin-Knoten mit Raumsensor meldet ab 2.11.0 geschätzt 175 Zustandsänderungen je Stunde (bis 2.10.2 gemessen
 rund 480). Den größten Teil machen Raumtemperatur, Luftfeuchte, die Raumlogik (5-min-Mittel) und die 10-min-Werte aus.
 
-Nach dem Update von 2.10.x auf 2.11.0 bleiben die entfallenen Entitäten in Home Assistant als „nicht mehr
-bereitgestellt“ stehen (Lüfter x innen/außen, Letzte Phase, Letzter Zyklus, Wechselbedarf, Luftstrom, Richtung Lüfter
-x, WRG Lüfter x letzte Phase/Zuluft/Abluft/Außenluft, Thread Router-Nachbarn/Sendewiederholungen/Kanal belegt). Ihr
-Verlauf bleibt, bis sie gelöscht werden.
-
-Nach dem Update auf 2.12.0 gilt dasselbe für alle Einstellungen der früheren Kategorie „Konfiguration“ außer
-„Boost-Stärke“, für die Auswahl „Stockwerk“ (jetzt Textsensor) und für „Erkennen“ und „Neustart“.
+Entfallene Entitäten entfernt Home Assistant beim Verbinden mit der neuen Firmware von selbst. Ihre
+Langzeitstatistik bleibt erhalten. Mit 2.11.0 entfallen Lüfter x innen/außen, Letzte Phase, Letzter Zyklus,
+Wechselbedarf, Luftstrom, Richtung Lüfter x, WRG Lüfter x letzte Phase/Zuluft/Abluft/Außenluft und Thread
+Router-Nachbarn/Sendewiederholungen/Kanal belegt; mit 2.12.0 alle Einstellungen der früheren Kategorie „Konfiguration“
+außer „Boost-Stärke“, die Auswahl „Stockwerk“ (jetzt Textsensor), „Erkennen“ und „Neustart“. Eigene Automationen und
+Karten, die sie verwenden, vorher anpassen.
 
 ## Vorrang eigener Automationen
 

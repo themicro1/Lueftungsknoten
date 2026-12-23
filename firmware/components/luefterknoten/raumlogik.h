@@ -107,6 +107,7 @@ class Raumlogik {
   bool aussen_tp_fehlte_{true};    // Taupunkt außen fehlte im letzten Schritt (Start: als fehlend)
   bool ende_offen_{false};         // Bedingung ist weggefallen, Nachlauf läuft
   uint32_t ende_seit_{0};
+  bool start_geprueft_{false};     // Boost aus der Zeit vor dem Neustart übernommen
   bool eigener_boost_{false};      // Boost hat die Raumlogik gestartet
   bool boost_vorher_{false};
   bool boost_erlaubt_vorher_{false};

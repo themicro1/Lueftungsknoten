@@ -170,7 +170,8 @@ Auswahl „Feuchte-Boost“: Aus / Nur Automatik / Immer.
   mindestens „Boost Taupunktabstand“ (3 K, aus bei 2 K) über dem außen – nur dann trocknet Außenluft den Raum.
 - **Stärke:** „Boost-Stärke mit Anwesenheit“ (75 %) bzw. „… ohne Anwesenheit“ (100 %).
 - **Ende:** unter „Boost bis Feuchte“ (55 %) noch „Boost Nachlauf“ (15 min). Der Nachlauf beendet auch einen Boost
-  von Hand, der in die feuchte Phase fällt.
+  von Hand, der in die feuchte Phase fällt. Läuft beim Neustart ein Boost, übernimmt ihn die Raumlogik: Er endet nach
+  denselben Regeln.
 - **Lange Phasen:** ohne Anwesenheit und über „Lange Phasen ab Feuchte“ (75 %, aus 5 Punkte darunter).
 - **Entzug:** Wird die Raumlogik nicht mehr erlaubt (Betriebsart, Auswahl), nimmt sie nur ihren eigenen Boost
   zurück. Endet der Boost nach 8 h und ist es noch feucht, startet sie ihn neu.
