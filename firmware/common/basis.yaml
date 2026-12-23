@@ -12,9 +12,9 @@ substitutions:
                                  # pwm      = MOSFETs takten (für Lüfter, die PWM vertragen)
   pwm_spannung: "15.2"           # nur bei drehzahl: pwm – feste Lüfterspannung beim Takten (Nacharbeit 7)
   # Richtungswechsel der Single-Geräte; ein Twin entscheidet immer für sich. Es gilt die Einstellung des
-  # Koordinators, also für alle Knoten eines Stockwerks gleich lassen:
+  # Koordinators, also für alle Knoten einer Zone gleich lassen:
   richtungswechsel: "frei"       # frei      = jedes Single für sich, Partner aus der Gegenrichtung je Wechsel neu
-                                 # paare     = feste Paare nach Adresse (1.+2., 3.+4. … Single des Stockwerks)
+                                 # paare     = feste Paare nach Adresse (1.+2., 3.+4. … Single der Zone)
                                  # gemeinsam = alle Single-Geräte gleichzeitig
   wechselschwelle: "1.5"         # K Abfall der Luft hinter dem Speicher = Wechselbedarf 100 % 
   # Auslauf vor dem Richtungswechsel (ab 2.9.0): bis 30 % Stärke auslauf_min, darüber gleichmäßig länger

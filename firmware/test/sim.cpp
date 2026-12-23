@@ -537,10 +537,10 @@ int test_og() {
   s.run(545000);
   s.report("Doppelte Adresse behoben (nach 45 s)");
 
-  // Stockwerk-Stärke an Teilnehmer 12 auf 60 % gesetzt
+  // Zonenstärke an Teilnehmer 12 auf 60 % gesetzt
   s.at(545000, [&]() { g_sim_node = 12; find(s, 12)->lk.set_floor_speed(60); });
   s.run(550000);
-  printf("\n   Stockwerk-Stärke 60 %% an Knoten 12 gesetzt -> nach 5 s:");
+  printf("\n   Zonenstärke 60 %% an Knoten 12 gesetzt -> nach 5 s:");
   for (auto &n : s.nodes)
     if (n->running && n->addr_label != 99) printf(" %d:%.0f", n->addr_label, n->lk.get_floor_speed());
   printf("\n");

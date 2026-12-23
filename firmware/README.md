@@ -52,7 +52,7 @@ packages:
 ```
 
 - Alle Vorgaben mit Erklärung: `common/basis.yaml` und `common/sensoren.yaml`.
-- `richtungswechsel` (`frei` / `paare` / `gemeinsam`) gilt vom Koordinator und muss für ein Stockwerk gleich sein.
+- `richtungswechsel` (`frei` / `paare` / `gemeinsam`) gilt vom Koordinator und muss für eine Zone gleich sein.
 - Raumtemperatur und Luftfeuchte kommen vom SHT45, sonst vom SCD41, immer beide vom selben Sensor.
 - Gespeicherte Einstellungen hängen am Entitätsnamen, auch bei internen Entitäten: Namen nicht ändern.
 - Eine neue Einstellung: interne Entität in `common/einstellungen.yaml`, dort unter `luefterknoten: settings:`

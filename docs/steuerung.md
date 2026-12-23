@@ -7,7 +7,7 @@ Integration je Knoten setzt ([home-assistant.md](home-assistant.md)).
 ## Koordinator und Teilnehmer
 
 Der Knoten mit der niedrigsten Adresse eines Busses ist **Koordinator**: Er sendet jede Sekunde ein SYNC mit Phase,
-Zuteilung der Richtungen und gemeinsamer Stockwerk-Stärke. Die übrigen Knoten (**Teilnehmer**) antworten mit
+Zuteilung der Richtungen und gemeinsamer Zonenstärke. Die übrigen Knoten (**Teilnehmer**) antworten mit
 STATUS in ihrem Zeitschlitz. Fällt der Koordinator aus, übernimmt nach einer adressabhängigen Wartezeit der
 nächste. Ohne andere Knoten läuft ein Knoten im Notbetrieb („Allein (Notbetrieb)“, höchstens `fallback_speed`
 = 30 % in Automatik). Einzelheiten: [bus-protokoll.md](bus-protokoll.md).
@@ -40,7 +40,7 @@ dieser Richtung. Der Abfall seitdem, geteilt durch die `wechselschwelle` (1,5 K)
 
 - **Twin:** entscheidet für sich, wenn das Mittel seiner beiden Lüfter 100 % erreicht (die Lüfter laufen
   gegenläufig, die Bilanz bleibt gleich).
-- **Single-Geräte** (`richtungswechsel`, für alle Knoten eines Stockwerks gleich):
+- **Single-Geräte** (`richtungswechsel`, für alle Knoten einer Zone gleich):
   - `frei` (Vorgabe): Ein Single darf allein wechseln, wenn die Luftbilanz dabei höchstens um ein Single daneben
     liegt. Sonst wechselt es mit dem Gerät der Gegenrichtung, das den höchsten Bedarf hat, sobald das Mittel
     beider 100 % erreicht – „kann + kann“, oder ein „muss“ nimmt einen Partner mit. Paare bilden sich jedes Mal neu.
@@ -67,13 +67,14 @@ gleicht nicht aus.
 
 Knoten mit **fester Richtung** (Manuell Zuluft/Abluft) zählen voll auf ihrer Seite, „Aus“ und Fehler mit null.
 Der Ausgleich läuft auch bei „Stärke Stockwerk“ 0 %. Was übrig bleibt, zeigt „Luftbilanz Stockwerk“ (+ = mehr
-Zuluft). Die Bilanz gilt je Bus, also je Stockwerk.
+Zuluft). Die Bilanz gilt je Bus, also je Zone („Stockwerk“ in
+den beiden Entitätsnamen meint die Zone; umbenannt würden sie ihren Verlauf verlieren).
 
 ## Betriebsarten
 
 | Betriebsart | Verhalten |
 |---|---|
-| Automatik | Wechselbetrieb mit der Stockwerk-Stärke, Ausgleich durch den Koordinator |
+| Automatik | Wechselbetrieb mit der Zonenstärke, Ausgleich durch den Koordinator |
 | Manuell | „Richtung manuell“ (Wechselbetrieb / Zuluft / Abluft) mit „Stärke manuell“ |
 | Aus | Lüfter aus, zählt mit null in der Bilanz |
 | Entfeuchten | Wechselbetrieb mit langen Phasen und „Entfeuchten-Stärke“ (70 %), bis jemand umschaltet |

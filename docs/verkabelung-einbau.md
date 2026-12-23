@@ -24,7 +24,7 @@ Beispiel-Belegung einer vorhandenen 5-adrigen Leitung: Schwarz +24 V, Blau BUS�
 
 ## Busabschluss J13
 
-Je Stockwerk an höchstens 1–2 Knoten (die am weitesten entfernten), nie an allen. Normal offen.
+Je Zone an höchstens 1–2 Knoten (die am weitesten entfernten), nie an allen. Normal offen.
 
 ## Lüfter und Fühler
 

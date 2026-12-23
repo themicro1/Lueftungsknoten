@@ -5,7 +5,7 @@ Twin): je Lüfter ein Knoten mit **ESP32-C6**, untereinander über **RS-485** ab
 **Thread** (ESPHome). Die Knoten regeln Richtungswechsel, Luftbilanz, Abtauen und Raumlogik selbst und laufen auch
 ohne Home Assistant weiter.
 
-Ausgelegt für ein Haus mit 14 Geräten (12 Single, 2 Twin) auf zwei Stockwerken, sternverkabelt mit der vorhandenen
+Ausgelegt für ein Haus mit 14 Geräten (12 Single, 2 Twin) in zwei Zonen (je Zone ein Bus), sternverkabelt mit der vorhandenen
 5-adrigen Leitung und einem 24-V-Netzteil je Schaltschrank.
 
 | Ordner | Inhalt |

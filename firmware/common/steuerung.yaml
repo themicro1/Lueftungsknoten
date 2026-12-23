@@ -118,7 +118,7 @@ number:
     on_value:
       - lambda: id(lk).set_boost_speed(x);
   # Mindeststärke (z.B. gegen Beschlag, von Home Assistant gesetzt): gilt in "Manuell" und "Automatik".
-  # Automatik darunter: Stockwerk-Stärke wie gehabt. Darüber: Wechselbetrieb mit der Mindeststärke. 0 = aus.
+  # Automatik darunter: Zonenstärke wie gehabt. Darüber: Wechselbetrieb mit der Mindeststärke. 0 = aus.
   - platform: template
     id: mindeststaerke
     name: "Mindeststärke"

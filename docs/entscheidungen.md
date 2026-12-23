@@ -8,7 +8,7 @@ Begründung verständlich machen.
 | # | Entscheidung | Begründung |
 |---|---|---|
 | E1 | **RS-485 statt CAN** zwischen den Knoten | Die Leitungen liegen sternförmig (Stiche bis 50 m). CAN verlangt eine Linie mit kurzen Stichen; RS-485 halbduplex mit niedriger Baudrate verträgt die Sterntopologie. |
-| E2 | **9600 Baud**, ein Bus je Stockwerk | Robust über lange Stiche ohne Abschluss an jedem Ende; reicht für 1 SYNC + 14 STATUS je Sekunde. Je Schaltschrank ein Bus, kein Hub. |
+| E2 | **9600 Baud**, ein Bus je Zone | Robust über lange Stiche ohne Abschluss an jedem Ende; reicht für 1 SYNC + 14 STATUS je Sekunde. Je Schaltschrank ein Bus, kein Hub. |
 | E3 | **Kein fester Master** – Koordinator ist der Knoten mit der niedrigsten Adresse | Kein einzelner Ausfallpunkt; bei Ausfall übernimmt der nächste automatisch. |
 | E4 | **Zeitschlitze statt Arbitrierung**: STATUS im festen Slot je Adresse nach dem SYNC | Deterministisch, keine Kollisionen im Normalbetrieb; doppelte Adressen werden erkannt („Adresskonflikt“). |
 | E5 | **Protokoll nur hinten erweitern**, Teilnehmereinträge mit Längenangabe | Während eines OTA-Durchlaufs laufen alte und neue Firmware gemischt am Bus. |
@@ -66,6 +66,6 @@ Begründung verständlich machen.
 | E32 | **Alle Anschlüsse steckbar**, nur der 5-polige Buseingang am Platinenrand | Tausch einer Platine ohne Abklemmen im Lüfter. |
 | E33 | **Fertig bestückt bestellen** (JLCPCB), keine SMD-Handbestückung | Stückzahl 14 + Reserve. |
 | E34 | **NTC am ADC**, nicht über I²C | Die Fühler sind für die Steuerung unverzichtbar; ein I²C-Fehler soll sie nicht mitnehmen. |
-| E35 | **Busabschluss per Jumper (J13)** an höchstens 1–2 Knoten je Stockwerk | Sterntopologie hat keine zwei Enden; Abschluss an jedem Knoten würde den Bus überlasten. |
+| E35 | **Busabschluss per Jumper (J13)** an höchstens 1–2 Knoten je Zone | Sterntopologie hat keine zwei Enden; Abschluss an jedem Knoten würde den Bus überlasten. |
 | E36 | **Minus der Netzteile an genau einer Stelle mit PE** verbunden (SELV → PELV), Schirm einseitig | Definierter Bezug ohne Erdschleifen. Ausführung durch eine Elektrofachkraft. |
 | E37 | **Eigenes Gehäuse neben dem Lüfter**, nur Fühler- und Motorleitungen gehen in den Kanal | Keine Elektronik im feuchten Luftstrom. |

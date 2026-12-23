@@ -1,6 +1,6 @@
 """Lüfterknoten: Richtungs- und Stärkesteuerung mit RS-485-Abstimmung.
 
-Ein Projekt für alle Knoten. Adresse, Stockwerk und Richtungstausch werden zur Laufzeit aus Home
+Ein Projekt für alle Knoten. Adresse, Zone und Richtungstausch werden zur Laufzeit aus Home
 Assistant gesetzt (siehe common/steuerung.yaml) und im Flash gehalten. Der Gerätetyp (Twin/Single)
 steht ab 2.9.0 in der Gerätedatei (device_type).
 """
@@ -169,7 +169,7 @@ CONFIG_SCHEMA = (
     cv.Schema(
         {
             cv.GenerateID(): cv.declare_id(LuefterKnoten),
-            # Startwerte; im Betrieb kommen Adresse und Stockwerk aus Home Assistant
+            # Startwerte; im Betrieb kommen Adresse und Zone aus den gespeicherten Einstellungen
             cv.Optional(CONF_ADDRESS, default=0): cv.int_range(min=0, max=14),
             cv.Optional(CONF_FLOOR, default=0): cv.int_range(min=0, max=255),
             cv.Required(CONF_DE_PIN): pins.gpio_output_pin_schema,

@@ -93,7 +93,7 @@ eingeschaltetem Sensor; beim Single fehlen alle Entitäten des zweiten Lüfters.
 | Betriebsart | select | Automatik / Manuell / Aus / Entfeuchten / Turbo entfeuchten |
 | Richtung manuell | select | Wechselbetrieb / Zuluft / Abluft |
 | Stärke manuell | number | % |
-| Stärke Stockwerk | number | gemeinsamer Sollwert, über den Bus an alle Knoten des Stockwerks |
+| Stärke Stockwerk | number | gemeinsamer Sollwert, über den Bus an alle Knoten der Zone |
 | Boost-Stärke | number | % |
 | Boost | switch | Überlagerung mit mindestens „Boost-Stärke“, endet spätestens nach 8 h |
 | Lange Phasen | switch | Wechsel erst nach `max_period`, endet mit dem Boost |
@@ -121,7 +121,8 @@ eingeschaltetem Sensor; beim Single fehlen alle Entitäten des zweiten Lüfters.
 
 Gerät, Hostname, Busrolle (Koordinator / Teilnehmer / Allein (Notbetrieb) / Suche / Nicht konfiguriert), Teilnehmer
 am Bus, Adresskonflikt, Konfiguration (Version · Gerätetyp · Drehzahl · Auslauf · Richtungswechsel · Abtauen · Netz),
-Stockwerk (Name der Zone), Einstellungen (kurzes Abbild), Sensoren (eingeschaltet, gefunden/fehlt), Eingänge (Herkunft der Raumlogik-Werte), Lüfterfehler,
+Zone (Name), Einstellungen (kurzes Abbild), Sensoren (eingeschaltet, gefunden/fehlt), Eingänge (Herkunft der
+Raumlogik-Werte), Lüfterfehler,
 Lüfterspannung, Thread Signal/Linkqualität/Partitionswechsel/Anmeldeversuche/Rolle/Kanal, Laufzeit, Freier Speicher,
 Schleifenzeit.
 
@@ -149,7 +150,7 @@ bleiben. Die Werte stehen im Flash und überstehen Neustart, Stromausfall und OT
 | Schlüssel | Werte | Bedeutung |
 |---|---|---|
 | `name` | Text | Anzeigename; die Integration übernimmt ihn für das Gerät |
-| `zone`, `zone_name` | 0–255, Text | Bus-Kennung und Name des Stockwerks; Knoten mit gleicher Kennung gehören zusammen (0 Unten, 1 Oben aus 2.11.x) |
+| `zone`, `zone_name` | 0–255, Text | Kennung der Zone am Bus und ihr Name; Knoten mit gleicher Kennung gehören zusammen (0 Unten, 1 Oben aus 2.11.x). Der Name ist nur Anzeige und in allen Knoten der Zone gleich zu halten; die Integration macht das beim Umbenennen |
 | `adresse` | 0–14 | im ganzen Haus eindeutig, 0 = nicht eingerichtet (Knoten bleibt still) |
 | `typ` ¹ | 0 offen, 1 Single, 2 Twin | bei „offen“ bleiben die Lüfter aus |
 | `sht45`, `scd41`, `sgp41`, `sps30` ¹ | 0 automatisch, 1 an, 2 aus | automatisch: beim Start suchen, gefunden → an |
@@ -208,7 +209,7 @@ Entfallene Entitäten entfernt Home Assistant beim Verbinden mit der neuen Firmw
 Langzeitstatistik bleibt erhalten. Mit 2.11.0 entfallen Lüfter x innen/außen, Letzte Phase, Letzter Zyklus,
 Wechselbedarf, Luftstrom, Richtung Lüfter x, WRG Lüfter x letzte Phase/Zuluft/Abluft/Außenluft und Thread
 Router-Nachbarn/Sendewiederholungen/Kanal belegt; mit 2.12.0 alle Einstellungen der früheren Kategorie „Konfiguration“
-außer „Boost-Stärke“, die Auswahl „Stockwerk“ (jetzt Textsensor), „Erkennen“ und „Neustart“. Eigene Automationen und
+außer „Boost-Stärke“, die Auswahl „Stockwerk“ (jetzt Textsensor „Zone“), „Erkennen“ und „Neustart“. Eigene Automationen und
 Karten, die sie verwenden, vorher anpassen.
 
 ## Vorrang eigener Automationen

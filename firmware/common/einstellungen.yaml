@@ -475,7 +475,7 @@ text:
     optimistic: true
     restore_value: true
     initial_value: ""
-  # Name der Zone, z. B. "Oben"; leer = "Unten" (0), "Oben" (1), "Stockwerk n"
+  # Name der Zone, z. B. "Oben"; leer = "Unten" (0), "Oben" (1), "Zone n"
   - platform: template
     id: zone_name
     name: "Zone Name"
@@ -490,8 +490,8 @@ text:
 
 text_sensor:
   - platform: template
-    name: "Stockwerk"
-    icon: mdi:home-floor-0
+    name: "Zone"
+    icon: mdi:lan
     entity_category: diagnostic
     update_interval: 10s
     lambda: |-

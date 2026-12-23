@@ -75,4 +75,4 @@ zeige("EG: drei Knoten manuell Zuluft 100 % (Ausgleich reicht nicht)", eg3)
 eg4 = [einzel(1, OFF), einzel(3, OFF)] + [einzel(a) for a in (2, 4, 5, 6)]
 zeige("EG: Knoten 1 und 3 aus (beide Gruppe A)", eg4)
 eg5 = [einzel(1, MANUAL, 60, IN)] + [einzel(a) for a in range(2, 7)]
-zeige("EG: Stockwerk aus (0 %), Knoten 1 manuell Zuluft 60 %", eg5, s=0)
+zeige("EG: Zone aus (0 %), Knoten 1 manuell Zuluft 60 %", eg5, s=0)

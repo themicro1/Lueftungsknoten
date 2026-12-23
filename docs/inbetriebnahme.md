@@ -71,7 +71,7 @@ Diagnosedatei der Integration enthält alle Werte; vor einem geplanten Tausch he
 1. Integration 0.7.0 zuerst installieren; sie kann auch ältere Firmware.
 2. Eigene Werte für Wechselschwelle, Mindestspannung/-stärke und die Abtau-Parameter notieren. Weichen sie von den
    Vorgaben ab, in `lueftungsknoten.yaml` eintragen, sie gelten dann für alle Knoten.
-3. Den Knoten **einmal mit seiner bisherigen Gerätedatei** auf 2.12.0 bringen. Er übernimmt dabei Gerätetyp, Stockwerk
+3. Den Knoten **einmal mit seiner bisherigen Gerätedatei** auf 2.12.0 bringen. Er übernimmt dabei Gerätetyp, Zone
    und alle gespeicherten Einstellungen; vorhandene Sensoren findet er selbst.
 4. Danach auf `lueftungsknoten.yaml` wechseln, dabei als Ziel den **alten** Hostnamen angeben:
    `esphome upload lueftungsknoten.yaml --device d-4-lueftung-bb3884.local`. Der Knoten heißt im Netz danach
