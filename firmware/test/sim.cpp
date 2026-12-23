@@ -537,10 +537,10 @@ int test_og() {
   s.run(545000);
   s.report("Doppelte Adresse behoben (nach 45 s)");
 
-  // Stockwerk-Stärke an Teilnehmer 12 auf 60 % gesetzt
+  // Zonenstärke an Teilnehmer 12 auf 60 % gesetzt
   s.at(545000, [&]() { g_sim_node = 12; find(s, 12)->lk.set_floor_speed(60); });
   s.run(550000);
-  printf("\n   Stockwerk-Stärke 60 %% an Knoten 12 gesetzt -> nach 5 s:");
+  printf("\n   Zonenstärke 60 %% an Knoten 12 gesetzt -> nach 5 s:");
   for (auto &n : s.nodes)
     if (n->running && n->addr_label != 99) printf(" %d:%.0f", n->addr_label, n->lk.get_floor_speed());
   printf("\n");
@@ -2038,6 +2038,34 @@ int test_raum() {
     L.boost = false;  // von Hand aus
     L.schritt(60);
     f += pruefe(!L.boost, "von Hand ausgeschaltet: bleibt aus, solange die Feuchte hoch bleibt");
+  }
+  printf("\n== Raumlogik: Neustart während eines Boosts\n");
+  for (int fall = 0; fall < 3; fall++) {
+    RaumLauf L;
+    L.r.cfg.boost_vorrang = fall == 2 ? VORRANG_AUS : VORRANG_AUTOMATIK;
+    L.boost = true;  // vom Schalter wiederhergestellt
+    L.in.temperatur = 21.0f;
+    L.in.aussen_t = 2.0f;
+    L.in.anwesend = ANW_NEIN;
+    L.schritt(5);  // Sensor und Außenwerte kommen erst nach dem Start
+    L.in.feuchte = fall == 0 ? 60.0f : 50.0f;
+    L.schritt(60);
+    L.in.aussen_tp = 0.0f;
+    if (fall == 0) {
+      L.schritt(3600);
+      f += pruefe(L.boost && L.r.boost_von_logik(), "60 % (zwischen 55 und 70 %): Boost läuft weiter");
+      L.in.feuchte = 50.0f;
+      L.schritt(180 + 15 * 60 + 20);
+      f += pruefe(!L.boost, "danach unter 55 %: Boost endet nach dem Nachlauf, nicht erst nach 8 h");
+    } else if (fall == 1) {
+      L.schritt(13 * 60);
+      f += pruefe(L.boost, "schon trocken (50 %): Nachlauf läuft");
+      L.schritt(2 * 60);
+      f += pruefe(!L.boost, "schon trocken: Boost nach 15 min aus");
+    } else {
+      L.schritt(3600);
+      f += pruefe(L.boost, "Raumlogik aus: Boost von Hand bleibt");
+    }
   }
   printf("\n== Raumlogik: Dachfenster (innen 21 °C 65 %%, außen -4 °C, Randfaktor 0,5)\n");
   {

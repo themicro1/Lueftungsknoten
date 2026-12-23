@@ -1,0 +1,567 @@
+# Einstellungen je Knoten (ab 2.12.0): Name, Zone, Adresse, Gerätetyp, Zusatzsensoren, NTC-Abgleich, Raumlogik ...
+#
+# Alle Knoten laufen mit derselben ESPHome-Datei (lueftungsknoten.yaml). Was sie unterscheidet, wird in Home Assistant bei
+# der Lüftungs-Integration eingerichtet ("Konfigurieren" -> "Knoten einrichten", nur für Administratoren) und hier im
+# Flash des Knotens gespeichert; Neustart, OTA und Betrieb ohne Home Assistant ändern nichts daran.
+# Die Entitäten sind intern, Home Assistant sieht sie nicht. Bis 2.11.x waren sie sichtbar; ihre Namen dürfen sich nicht
+# ändern, weil daran die gespeicherten Werte hängen.
+#
+# API-Aktionen (beide mit Antwort, siehe docs/home-assistant.md, "Einrichtung über die Integration"):
+#   konfiguration             alle Werte, ihre Grenzen, gefundene Sensoren und der vorgeschlagene Gerätetyp
+#   einstellen(werte)         JSON-Objekt {Schlüssel: Wert}; alles oder nichts
+#   kommando(befehl)          erkennen | neustart
+substitutions:
+  # Übergang für vorhandene Gerätedateien: twin | single wird beim ersten Start übernommen und gespeichert.
+  geraetetyp: "offen"
+  # Startwerte für eine neue Platine
+  ntc1_abgleich: "0"
+  ntc2_abgleich: "0"
+  ntc3_abgleich: "0"
+  ntc4_abgleich: "0"
+
+esphome:
+  on_boot:
+    # nach den gespeicherten Werten (800), vor den Sensoren und der Steuerung (600) und vor der API: nur hier lassen sich
+    # Entitäten noch ausblenden und Sensoren stilllegen
+    - priority: 700
+      then:
+        - lambda: |-
+            // Zone: bis 2.11.x die Auswahl "Stockwerk" (0 Unten, 1 Oben), beim ersten Start übernehmen
+            if (id(zone).state < 0)
+              id(zone).make_call().set_value(id(stockwerk).active_index().value_or(0)).perform();
+            id(lk).set_dir_swap(0, id(tausch_1).state);
+            id(lk).set_dir_swap(1, id(tausch_2).state);
+            id(einst).start_typ(id(typ), "${geraetetyp}",
+                                {id(ntc3_min), id(ntc3_max), id(ntc4_min), id(ntc4_max), id(wrg2_tag), id(wrg2_mittel)});
+
+api:
+  actions:
+    - action: konfiguration
+      supports_response: only
+      then:
+        - api.respond:
+            data: !lambda |-
+              id(einst).lesen(root);
+              // Beim Single sind die Fühler 3 und 4 nicht angeschlossen. Nur ein Vorschlag: ein Twin mit defekten
+              // Fühlern sieht genauso aus. 1 = Single, 2 = Twin
+              root["vorschlag_typ"] =
+                  std::isnan(id(ntc3_temperatur).state) && std::isnan(id(ntc4_temperatur).state) ? 1 : 2;
+    - action: einstellen
+      supports_response: only
+      variables:
+        werte: string
+      then:
+        - api.respond:
+            data: !lambda id(einst).setzen(werte, root);
+    - action: kommando
+      variables:
+        befehl: string
+      then:
+        - if:
+            condition:
+              lambda: return befehl == "neustart";
+            then:
+              - button.press: neustart
+        - if:
+            condition:
+              lambda: return befehl == "erkennen";
+            then:
+              - lambda: id(lk).identify();
+
+button:
+  - platform: restart
+    id: neustart
+    name: "Neustart"
+    internal: true
+
+number:
+  # im ganzen Haus eindeutig (Sendeplatz am Bus), 0 = nicht eingerichtet
+  - platform: template
+    id: adresse
+    name: "Adresse"
+    internal: true
+    min_value: 0
+    max_value: 14
+    step: 1
+    initial_value: 0
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: 'id(lk).set_address(std::isnan(x) ? 0 : static_cast<uint8_t>(x));'
+  # Kennung am Bus; -1 = noch nicht übernommen
+  - platform: template
+    id: zone
+    name: "Zone"
+    internal: true
+    min_value: -1
+    max_value: 255
+    step: 1
+    initial_value: -1
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: 'if (x >= 0) id(lk).set_floor(static_cast<uint8_t>(x));'
+  # °C
+  - platform: template
+    id: ntc1_abgleich
+    name: "NTC 1 Abgleich"
+    internal: true
+    min_value: -5
+    max_value: 5
+    step: 0.1
+    initial_value: ${ntc1_abgleich}
+    optimistic: true
+    restore_value: true
+  - platform: template
+    id: ntc2_abgleich
+    name: "NTC 2 Abgleich"
+    internal: true
+    min_value: -5
+    max_value: 5
+    step: 0.1
+    initial_value: ${ntc2_abgleich}
+    optimistic: true
+    restore_value: true
+  - platform: template
+    id: ntc3_abgleich
+    name: "NTC 3 Abgleich"
+    internal: true
+    min_value: -5
+    max_value: 5
+    step: 0.1
+    initial_value: ${ntc3_abgleich}
+    optimistic: true
+    restore_value: true
+  - platform: template
+    id: ntc4_abgleich
+    name: "NTC 4 Abgleich"
+    internal: true
+    min_value: -5
+    max_value: 5
+    step: 0.1
+    initial_value: ${ntc4_abgleich}
+    optimistic: true
+    restore_value: true
+  # Betriebsarten "Entfeuchten" / "Turbo entfeuchten": Wechselbetrieb mit langen Phasen (120 s)
+  - platform: template
+    id: entfeuchten_staerke
+    name: "Entfeuchten-Stärke"
+    internal: true
+    min_value: 10
+    max_value: 100
+    step: 5
+    initial_value: 70
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: id(lk).set_dry_speed(x);
+  - platform: template
+    id: turbo_staerke
+    name: "Turbo-Stärke"
+    internal: true
+    min_value: 10
+    max_value: 100
+    step: 5
+    initial_value: 100
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: id(lk).set_turbo_speed(x);
+  # % (Höchstwert der letzten 3 min)
+  - platform: template
+    id: boost_ab_feuchte
+    name: "Boost ab Feuchte"
+    internal: true
+    min_value: 40
+    max_value: 95
+    step: 1
+    initial_value: 70
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: id(lk).raum().cfg.boost_ein = x;
+  - platform: template
+    id: boost_bis_feuchte
+    name: "Boost bis Feuchte"
+    internal: true
+    min_value: 30
+    max_value: 90
+    step: 1
+    initial_value: 55
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: id(lk).raum().cfg.boost_aus = x;
+  # min
+  - platform: template
+    id: boost_nachlauf
+    name: "Boost Nachlauf"
+    internal: true
+    min_value: 0
+    max_value: 120
+    step: 1
+    initial_value: 15
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: id(lk).raum().cfg.nachlauf_min = x;
+  # K: Boost nur, wenn der Taupunkt innen so weit über dem außen liegt (aus 1 K darunter)
+  - platform: template
+    id: boost_taupunktabstand
+    name: "Boost Taupunktabstand"
+    internal: true
+    min_value: 0
+    max_value: 10
+    step: 0.5
+    initial_value: 3
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: id(lk).raum().cfg.taupunkt_abstand = x;
+  - platform: template
+    id: boost_staerke_anwesend
+    name: "Boost-Stärke mit Anwesenheit"
+    internal: true
+    min_value: 10
+    max_value: 100
+    step: 5
+    initial_value: 75
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: id(lk).raum().cfg.boost_leise = x;
+  - platform: template
+    id: boost_staerke_abwesend
+    name: "Boost-Stärke ohne Anwesenheit"
+    internal: true
+    min_value: 10
+    max_value: 100
+    step: 5
+    initial_value: 100
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: id(lk).raum().cfg.boost_voll = x;
+  # % (aus 5 Punkte darunter), nur ohne Anwesenheit
+  - platform: template
+    id: lange_phasen_ab_feuchte
+    name: "Lange Phasen ab Feuchte"
+    internal: true
+    min_value: 50
+    max_value: 100
+    step: 1
+    initial_value: 75
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: id(lk).raum().cfg.sehr_hoch = x;
+  # Randtemperatur = außen + Randfaktor × (innen − außen); kleiner = kälterer Fensterrand
+  - platform: template
+    id: fenster_randfaktor
+    name: "Fenster Randfaktor"
+    internal: true
+    min_value: 0.3
+    max_value: 0.8
+    step: 0.05
+    initial_value: 0.5
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: id(lk).raum().cfg.randfaktor = x;
+  # K Taupunktreserve
+  - platform: template
+    id: beschlag_unter_reserve
+    name: "Beschlaggefahr unter Reserve"
+    internal: true
+    min_value: -2
+    max_value: 5
+    step: 0.1
+    initial_value: 1.0
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: id(lk).raum().cfg.gefahr_unter = x;
+  # K
+  - platform: template
+    id: nass_unter_reserve
+    name: "Fenster nass unter Reserve"
+    internal: true
+    min_value: -5
+    max_value: 2
+    step: 0.1
+    initial_value: -1.5
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: id(lk).raum().cfg.nass_unter = x;
+  # %
+  - platform: template
+    id: trocknen_ab_feuchte
+    name: "Fenster trocknen ab Feuchte"
+    internal: true
+    min_value: 30
+    max_value: 90
+    step: 1
+    initial_value: 58
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: id(lk).raum().cfg.trocknen_ueber = x;
+  - platform: template
+    id: staerke_beschlag
+    name: "Stärke gegen Beschlag"
+    internal: true
+    min_value: 0
+    max_value: 100
+    step: 5
+    initial_value: 40
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: id(lk).raum().cfg.stufe_beschlag = x;
+  - platform: template
+    id: staerke_nass
+    name: "Stärke bei nassem Fenster"
+    internal: true
+    min_value: 0
+    max_value: 100
+    step: 5
+    initial_value: 70
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: id(lk).raum().cfg.stufe_nass = x;
+  # h
+  - platform: template
+    id: trocknen_hoechstens
+    name: "Fenster trocknen höchstens"
+    internal: true
+    min_value: 0.5
+    max_value: 12
+    step: 0.5
+    initial_value: 3
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: id(lk).raum().cfg.trocknen_max_h = x;
+
+select:
+  # Gerätetyp; "offen" = noch nicht bestätigt, Lüfter bleiben aus (wirkt nach einem Neustart)
+  - platform: template
+    id: typ
+    name: "Typ bestätigt"
+    internal: true
+    options: ["offen", "Single", "Twin"]
+    initial_option: "offen"
+    optimistic: true
+    restore_value: true
+  # Zusatzsensoren (wirken nach einem Neustart). Automatisch = beim Start am Bus suchen; gefunden -> "An"
+  - platform: template
+    id: wahl_sht45
+    name: "Sensor SHT45"
+    internal: true
+    options: ["Automatisch", "An", "Aus"]
+    initial_option: "Automatisch"
+    optimistic: true
+    restore_value: true
+  - platform: template
+    id: wahl_scd41
+    name: "Sensor SCD41"
+    internal: true
+    options: ["Automatisch", "An", "Aus"]
+    initial_option: "Automatisch"
+    optimistic: true
+    restore_value: true
+  - platform: template
+    id: wahl_sgp41
+    name: "Sensor SGP41"
+    internal: true
+    options: ["Automatisch", "An", "Aus"]
+    initial_option: "Automatisch"
+    optimistic: true
+    restore_value: true
+  - platform: template
+    id: wahl_sps30
+    name: "Sensor SPS30"
+    internal: true
+    options: ["Automatisch", "An", "Aus"]
+    initial_option: "Automatisch"
+    optimistic: true
+    restore_value: true
+  # Raumlogik: Aus = greift nicht ein; Nur Automatik = nur in der Betriebsart Automatik; Immer = auch bei Manuell/Entfeuchten
+  # (bei "Aus" bleibt der Lüfter immer aus)
+  - platform: template
+    id: raum_boost_vorrang
+    name: "Feuchte-Boost"
+    internal: true
+    options: ["Aus", "Nur Automatik", "Immer"]
+    initial_option: "Aus"
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: id(lk).raum().cfg.boost_vorrang = static_cast<luefterknoten::Vorrang>(i);
+  - platform: template
+    id: raum_fenster_vorrang
+    name: "Beschlagschutz"
+    internal: true
+    options: ["Aus", "Nur Automatik", "Immer"]
+    initial_option: "Aus"
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: id(lk).raum().cfg.fenster_vorrang = static_cast<luefterknoten::Vorrang>(i);
+  # bis 2.11.x, nur noch zur Übernahme der gespeicherten Zone
+  - platform: template
+    id: stockwerk
+    name: "Stockwerk"
+    internal: true
+    options: ["Unten", "Oben"]
+    initial_option: "Unten"
+    optimistic: true
+    restore_value: true
+
+switch:
+  - platform: template
+    id: tausch_1
+    name: "Lüfter 1 Richtung tauschen"
+    internal: true
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: id(lk).set_dir_swap(0, true);
+    on_turn_off:
+      - lambda: id(lk).set_dir_swap(0, false);
+  - platform: template
+    id: tausch_2
+    name: "Lüfter 2 Richtung tauschen"
+    internal: true
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: id(lk).set_dir_swap(1, true);
+    on_turn_off:
+      - lambda: id(lk).set_dir_swap(1, false);
+  # dort einschalten, wo feuchte Abluft die Außenhaube vereisen kann
+  - platform: template
+    id: abtauen
+    name: "Abtauen bei Frost"
+    internal: true
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: id(lk).set_defrost_enabled(true);
+    on_turn_off:
+      - lambda: id(lk).set_defrost_enabled(false);
+  # statt nach festem Abstand; wirkt nur mit "Abtauen bei Frost"
+  - platform: template
+    id: abtauen_luftstrom
+    name: "Abtauen nach Luftstrom"
+    internal: true
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: id(lk).set_defrost_by_flow(true);
+    on_turn_off:
+      - lambda: id(lk).set_defrost_by_flow(false);
+
+text:
+  # Anzeigename, z. B. "D 4"; die Integration benennt danach das Gerät in Home Assistant
+  - platform: template
+    id: geraetename
+    name: "Gerätename"
+    internal: true
+    mode: text
+    max_length: 40
+    optimistic: true
+    restore_value: true
+    initial_value: ""
+  # Name der Zone, z. B. "Oben"; leer = "Unten" (0), "Oben" (1), "Zone n"
+  - platform: template
+    id: zone_name
+    name: "Zone Name"
+    internal: true
+    mode: text
+    max_length: 40
+    optimistic: true
+    restore_value: true
+    initial_value: ""
+    on_value:
+      - lambda: id(lk).set_floor_name(x);
+
+text_sensor:
+  - platform: template
+    name: "Zone"
+    icon: mdi:lan
+    entity_category: diagnostic
+    update_interval: 10s
+    lambda: |-
+      static std::string last;
+      std::string v = id(lk).get_floor_name();
+      if (v == last) return {};
+      last = v;
+      return v;
+  # Abbild der wichtigsten Einstellungen, nur zum Nachsehen (höchstens 255 Zeichen); alles steht in der Integration
+  - platform: template
+    name: "Einstellungen"
+    icon: mdi:tune
+    entity_category: diagnostic
+    update_interval: 30s
+    lambda: |-
+      static std::string last;
+      static const char *const VORRANG[] = {"aus", "Automatik", "immer"};
+      const auto &r = id(lk).raum().cfg;
+      char b[256];
+      snprintf(b, sizeof(b),
+               "NTC %+.1f %+.1f %+.1f %+.1f K · Tausch %s/%s · Abtauen %s · Boost %s %.0f/%.0f %% %.0f min %.1f K "
+               "Stärke %.0f/%.0f %% · Beschlag %s %.2f %.1f/%.1f K %.0f %% Stärke %.0f/%.0f %% %.1f h · Entfeuchten %.0f/%.0f %%",
+               id(ntc1_abgleich).state, id(ntc2_abgleich).state, id(ntc3_abgleich).state, id(ntc4_abgleich).state,
+               id(tausch_1).state ? "ja" : "nein", id(tausch_2).state ? "ja" : "nein",
+               !id(abtauen).state ? "aus" : id(abtauen_luftstrom).state ? "Luftstrom" : "Abstand",
+               VORRANG[r.boost_vorrang], r.boost_ein, r.boost_aus, r.nachlauf_min, r.taupunkt_abstand, r.boost_leise,
+               r.boost_voll, VORRANG[r.fenster_vorrang], r.randfaktor, r.gefahr_unter, r.nass_unter, r.trocknen_ueber,
+               r.stufe_beschlag, r.stufe_nass, r.trocknen_max_h, id(entfeuchten_staerke).state, id(turbo_staerke).state);
+      std::string v = b;
+      if (v == last) return {};
+      last = v;
+      return v;
+
+# Schlüssel der Aktionen "konfiguration" und "einstellen": nur ergänzen, nicht umbenennen (die Integration hängt daran).
+# restart: wirkt erst nach dem nächsten Start.
+luefterknoten:
+  settings_id: einst
+  settings:
+    - {key: name, text: geraetename}
+    - {key: zone, number: zone}
+    - {key: zone_name, text: zone_name}
+    - {key: adresse, number: adresse}
+    - {key: typ, select: typ, restart: true}
+    - {key: sht45, select: wahl_sht45, restart: true}
+    - {key: scd41, select: wahl_scd41, restart: true}
+    - {key: sgp41, select: wahl_sgp41, restart: true}
+    - {key: sps30, select: wahl_sps30, restart: true}
+    - {key: tausch_1, switch: tausch_1}
+    - {key: tausch_2, switch: tausch_2}
+    - {key: abtauen, switch: abtauen}
+    - {key: abtauen_luftstrom, switch: abtauen_luftstrom}
+    - {key: feuchte_boost, select: raum_boost_vorrang}
+    - {key: beschlagschutz, select: raum_fenster_vorrang}
+    - {key: ntc1_abgleich, number: ntc1_abgleich}
+    - {key: ntc2_abgleich, number: ntc2_abgleich}
+    - {key: ntc3_abgleich, number: ntc3_abgleich}
+    - {key: ntc4_abgleich, number: ntc4_abgleich}
+    - {key: entfeuchten_staerke, number: entfeuchten_staerke}
+    - {key: turbo_staerke, number: turbo_staerke}
+    - {key: boost_ab_feuchte, number: boost_ab_feuchte}
+    - {key: boost_bis_feuchte, number: boost_bis_feuchte}
+    - {key: boost_nachlauf, number: boost_nachlauf}
+    - {key: boost_taupunktabstand, number: boost_taupunktabstand}
+    - {key: boost_staerke_anwesend, number: boost_staerke_anwesend}
+    - {key: boost_staerke_abwesend, number: boost_staerke_abwesend}
+    - {key: lange_phasen_ab_feuchte, number: lange_phasen_ab_feuchte}
+    - {key: fenster_randfaktor, number: fenster_randfaktor}
+    - {key: beschlag_unter_reserve, number: beschlag_unter_reserve}
+    - {key: nass_unter_reserve, number: nass_unter_reserve}
+    - {key: trocknen_ab_feuchte, number: trocknen_ab_feuchte}
+    - {key: staerke_beschlag, number: staerke_beschlag}
+    - {key: staerke_nass, number: staerke_nass}
+    - {key: trocknen_hoechstens, number: trocknen_hoechstens}

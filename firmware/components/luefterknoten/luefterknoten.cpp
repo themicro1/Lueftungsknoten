@@ -13,8 +13,8 @@ namespace luefterknoten {
 static const char *const TAG = "luefterknoten";
 
 // ---------------- Busprotokoll ----------------
-// Rahmen: [0xA5][LEN][STOCKWERK][QUELLE][TYP][NUTZDATEN ...][CRC16 lo][CRC16 hi]
-// LEN = Anzahl Bytes von STOCKWERK bis Ende der Nutzdaten, CRC16 (Modbus) über LEN .. Nutzdaten.
+// Rahmen: [0xA5][LEN][ZONE][QUELLE][TYP][NUTZDATEN ...][CRC16 lo][CRC16 hi]
+// LEN = Anzahl Bytes von ZONE bis Ende der Nutzdaten, CRC16 (Modbus) über LEN .. Nutzdaten.
 //
 // Erweiterbarkeit: Neue Felder werden nur hinten angehängt, Empfänger lesen nur, was sie kennen,
 // und setzen fehlende Felder auf Standardwerte. Die Teilnehmerliste im SYNC trägt ihre
@@ -72,7 +72,7 @@ static std::string floor_name(uint8_t f) {
     case 1:
       return "Oben";
     default:
-      return "Stockwerk " + std::to_string(f);
+      return "Zone " + std::to_string(f);
   }
 }
 
@@ -183,6 +183,9 @@ void LuefterKnoten::reset_bus_state_() {
 void LuefterKnoten::set_address(uint8_t a) {
   if (a > MAX_ADDRESS)
     a = 0;
+  this->address_set_ = a;
+  if (!this->type_confirmed_)
+    a = 0;
   if (a == this->address_)
     return;
   this->address_ = a;
@@ -201,7 +204,7 @@ void LuefterKnoten::set_floor(uint8_t f) {
   this->floor_ = f;
   this->reset_bus_state_();
   this->phase_known_ = false;  // Phase des neuen Busses abwarten
-  ESP_LOGI(TAG, "Stockwerk %u", f);
+  ESP_LOGI(TAG, "Zone %u", f);
 }
 
 void LuefterKnoten::set_fan_count(uint8_t n) {
@@ -211,6 +214,15 @@ void LuefterKnoten::set_fan_count(uint8_t n) {
     return;
   this->fan_count_ = n;
   ESP_LOGI(TAG, "Gerätetyp: %s", n >= 2 ? "Twin" : "Single");
+}
+
+void LuefterKnoten::set_type_confirmed(bool ok) {
+  this->type_confirmed_ = ok;
+  this->set_address(this->address_set_);
+}
+
+std::string LuefterKnoten::get_floor_name() const {
+  return this->floor_name_.empty() ? floor_name(this->floor_) : this->floor_name_;
 }
 
 void LuefterKnoten::set_dir_swap(uint8_t fan, bool swap) {
@@ -262,7 +274,7 @@ void LuefterKnoten::set_floor_speed(float pct) {
   this->floor_seq_++;
   // Als Teilnehmer an den Koordinator melden, bis er den Wert übernommen hat
   this->floor_pending_ = (this->role_ != ROLE_COORDINATOR);
-  ESP_LOGI(TAG, "Stockwerk-Stärke lokal gesetzt: %.0f %% (Folge %u)", pct, this->floor_seq_);
+  ESP_LOGI(TAG, "Zonenstärke lokal gesetzt: %.0f %% (Folge %u)", pct, this->floor_seq_);
 }
 
 void LuefterKnoten::set_boost(bool on) {
@@ -829,8 +841,8 @@ std::string LuefterKnoten::get_dir_name(uint8_t fan) const {
 
 std::string LuefterKnoten::get_info() const {
   if (this->address_ == 0)
-    return "Nicht konfiguriert";
-  return floor_name(this->floor_) + " · Adresse " + std::to_string(this->address_) + " · " +
+    return this->type_confirmed_ ? "Nicht konfiguriert" : "Nicht konfiguriert · Gerätetyp nicht bestätigt";
+  return this->get_floor_name() + " · Adresse " + std::to_string(this->address_) + " · " +
          (this->fan_count_ >= 2 ? "Twin" : "Single");
 }
 
@@ -860,7 +872,7 @@ std::string LuefterKnoten::get_config_text() const {
   s += ESPHOME_PROJECT_VERSION;
   s += " · ";
 #endif
-  s += this->fan_count_ >= 2 ? "Twin" : "Single";
+  s += !this->type_confirmed_ ? "Typ offen" : this->fan_count_ >= 2 ? "Twin" : "Single";
   float v_max = NAN, v_floor = NAN;
   if (this->volt_out_ != nullptr)
     this->voltage_limits_(v_max, v_floor);
@@ -1052,7 +1064,7 @@ void LuefterKnoten::handle_frame_(const uint8_t *frame, size_t len) {
   }
 }
 
-// SYNC: [Phase][Phasenfolge][Stockwerk-Stärke][Stärke-Folge][Anzahl][Eintragslänge]
+// SYNC: [Phase][Phasenfolge][Zonenstärke][Stärke-Folge][Anzahl][Eintragslänge]
 //       [je Teilnehmer: Adresse, Gruppen, Stärke, ...][Luftbilanz (int8, % eines Single-Geräts)]
 void LuefterKnoten::handle_sync_(uint8_t src, const uint8_t *p, size_t n) {
   if (n < 6)
@@ -1072,7 +1084,7 @@ void LuefterKnoten::handle_sync_(uint8_t src, const uint8_t *p, size_t n) {
   this->last_sync_rx_ = now;
   this->alone_ = false;
 
-  // Stockwerk-Sollwert: eigener, noch nicht übernommener Wert hat Vorrang
+  // Zonen-Sollwert: eigener, noch nicht übernommener Wert hat Vorrang
   uint8_t fs = p[2], fseq = p[3];
   if (this->floor_pending_) {
     if (fseq == this->floor_seq_) {
@@ -1162,7 +1174,7 @@ void LuefterKnoten::handle_sync_(uint8_t src, const uint8_t *p, size_t n) {
   });
 }
 
-// STATUS: [Betriebsart][Lüfterzahl][manuelle Stärke][Flags][Stockwerk-Stärke][Stärke-Folge]
+// STATUS: [Betriebsart][Lüfterzahl][manuelle Stärke][Flags][Zonenstärke][Stärke-Folge]
 //         [Richtung manuell][Durchsatz je Lüfter in %][Wechselbedarf Lüfter 1][Wechselbedarf Lüfter 2]
 // Flags: 0x01 Speicher am Ende (für ältere Koordinatoren), 0x02 ausgewertet, 0x04 Fehler, 0x08 lange Phasen.
 // Ein Boost erscheint hier als "Manuell, Wechselbetrieb" mit der Boost-Stärke.
@@ -1215,7 +1227,7 @@ void LuefterKnoten::handle_status_(uint8_t src, const uint8_t *p, size_t n) {
   if (seq_newer(p[5], this->floor_seq_)) {
     this->floor_speed_ = std::min<uint8_t>(p[4], 100);
     this->floor_seq_ = p[5];
-    ESP_LOGI(TAG, "Stockwerk-Stärke von %u übernommen: %u %%", src, p[4]);
+    ESP_LOGI(TAG, "Zonenstärke von %u übernommen: %u %%", src, p[4]);
   }
 }
 
@@ -1470,7 +1482,7 @@ void LuefterKnoten::coordinator_cycle_() {
 // 200 % = deutlich darüber ("muss"). Gewechselt wird je Einheit: ein Twin immer für sich; Single-Geräte je nach
 // Einstellung einzeln (frei), als festes Paar oder alle gemeinsam.
 // Eine Einheit wechselt, wenn ihr Bedarf (Mittel der ausgewerteten Lüfter) 100 % erreicht und die Luftbilanz
-// des Stockwerks dabei im Rahmen bleibt (höchstens ein Single Unterschied, oder nicht schlechter als jetzt).
+// der Zone dabei im Rahmen bleibt (höchstens ein Single Unterschied, oder nicht schlechter als jetzt).
 // Sonst wechselt sie zusammen mit einer Einheit der Gegenrichtung, wenn das Mittel beider 100 % erreicht:
 // "kann + kann" oder ein "muss", das einen Partner mitnimmt, der noch nicht so weit ist.
 // "muss" (200 % oder max_period) ohne freien Partner: allein, solange die Bilanz höchstens zwei Single-Geräte

@@ -31,7 +31,7 @@ Sprache in Code-Kommentaren, Doku und Commits: **Deutsch**.
 ```bash
 cd firmware
 cp secrets.example.yaml secrets.yaml   # falls nicht vorhanden; Platzhalter reichen
-for f in d-4-lueftung-bb3884 o-1-lueftung-bb4e28 o-4-lueftung-bb4e14 o-5-lueftung-bb4e64 lueftung-single lueftung-twin; do
+for f in lueftungsknoten d-4-lueftung-bb3884 o-1-lueftung-bb4e28 o-4-lueftung-bb4e14 o-5-lueftung-bb4e64 lueftung-single lueftung-twin; do
   esphome config $f.yaml > /dev/null || echo "FEHLER $f"
 done
 g++ -std=gnu++20 -O1 -Wall -I test/fake -I components/luefterknoten \

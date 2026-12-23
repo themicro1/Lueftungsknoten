@@ -8,7 +8,7 @@ Begründung verständlich machen.
 | # | Entscheidung | Begründung |
 |---|---|---|
 | E1 | **RS-485 statt CAN** zwischen den Knoten | Die Leitungen liegen sternförmig (Stiche bis 50 m). CAN verlangt eine Linie mit kurzen Stichen; RS-485 halbduplex mit niedriger Baudrate verträgt die Sterntopologie. |
-| E2 | **9600 Baud**, ein Bus je Stockwerk | Robust über lange Stiche ohne Abschluss an jedem Ende; reicht für 1 SYNC + 14 STATUS je Sekunde. Je Schaltschrank ein Bus, kein Hub. |
+| E2 | **9600 Baud**, ein Bus je Zone | Robust über lange Stiche ohne Abschluss an jedem Ende; reicht für 1 SYNC + 14 STATUS je Sekunde. Je Schaltschrank ein Bus, kein Hub. |
 | E3 | **Kein fester Master** – Koordinator ist der Knoten mit der niedrigsten Adresse | Kein einzelner Ausfallpunkt; bei Ausfall übernimmt der nächste automatisch. |
 | E4 | **Zeitschlitze statt Arbitrierung**: STATUS im festen Slot je Adresse nach dem SYNC | Deterministisch, keine Kollisionen im Normalbetrieb; doppelte Adressen werden erkannt („Adresskonflikt“). |
 | E5 | **Protokoll nur hinten erweitern**, Teilnehmereinträge mit Längenangabe | Während eines OTA-Durchlaufs laufen alte und neue Firmware gemischt am Bus. |
@@ -52,9 +52,9 @@ Begründung verständlich machen.
 
 | # | Entscheidung | Begründung |
 |---|---|---|
-| E26 | **Einbauort-Einstellungen in Home Assistant**, gespeichert im Flash des Knotens (Adresse, Stockwerk, Richtungstausch, NTC-Abgleich) | Alle Knoten eines Typs bekommen dieselbe Firmware; ein Knoten wird am Einbauort eingerichtet. |
-| E27 | **Gerätedatei je Knoten** für Hardware-Eigenschaften (Gerätetyp, Sensoren, Drehzahl-Art) | Eine Firmware enthält nur, was angeschlossen ist – keine leeren Entitäten, keine I²C-Fehler im Log. |
-| E28 | **Sensoren als Zusatzpakete** (`common/sensor-*.yaml`) | Je Raum unterschiedliche Ausstattung; Pakete melden sich am Knoten an (Diagnose „Sensoren“). |
+| E26 | **Einstellungen je Knoten über die Integration** (ab 2.12.0), gespeichert im Flash des Knotens | Home Assistant muss sie im Alltag nicht beeinflussen können; im Options-Dialog sind sie Administratoren vorbehalten, und der Knoten läuft ohne Home Assistant damit weiter. |
+| E27 | **Eine ESPHome-Datei für alle Knoten** (ab 2.12.0), Name mit MAC-Anhang | Einmal bauen, überall einspielen. Den Gerätetyp schlägt der Knoten nur vor: Ein Twin mit zwei defekten Fühlern sieht aus wie ein Single, deshalb bleiben die Lüfter bis zur Bestätigung aus. |
+| E28 | **Alle Sensoren immer enthalten, je Knoten ein- und ausschaltbar** | Ausgeschaltete werden nicht angesprochen: keine leeren Entitäten, keine I²C-Fehler im Log. Eingeschaltete, die fehlen, meldet die Diagnose „Sensoren“. |
 | E29 | **Meldungen an Home Assistant drosseln**: 5- und 10-min-Werte, nur bei Änderung, Diagnose nur auf Abruf aus dem Arbeitsspeicher | Ein Knoten erzeugte anfangs mehrere tausend Zustandsänderungen je Stunde; Ziel < 500/h je Knoten für Recorder und Datenbank. Was keinen Neustart überleben muss, braucht den Recorder nicht. |
 | E30 | **Wärmebereitstellungsgrad gegen die Raumtemperatur** statt gegen den Fühler innen in der Abluft | Der Fühler sitzt am Speicher und erreicht die Raumluft in einer Phase nicht; mit ihm käme fast 100 % heraus. |
 | E31 | **Kernlogik als reines C++ ohne ESPHome-Abhängigkeit** testbar (`test/sim.cpp`) | Busablauf, Wärmemodell der Speicher, Abtauen und Raumlogik lassen sich am PC mit dem unveränderten Komponenten-Code simulieren. |
@@ -66,6 +66,6 @@ Begründung verständlich machen.
 | E32 | **Alle Anschlüsse steckbar**, nur der 5-polige Buseingang am Platinenrand | Tausch einer Platine ohne Abklemmen im Lüfter. |
 | E33 | **Fertig bestückt bestellen** (JLCPCB), keine SMD-Handbestückung | Stückzahl 14 + Reserve. |
 | E34 | **NTC am ADC**, nicht über I²C | Die Fühler sind für die Steuerung unverzichtbar; ein I²C-Fehler soll sie nicht mitnehmen. |
-| E35 | **Busabschluss per Jumper (J13)** an höchstens 1–2 Knoten je Stockwerk | Sterntopologie hat keine zwei Enden; Abschluss an jedem Knoten würde den Bus überlasten. |
+| E35 | **Busabschluss per Jumper (J13)** an höchstens 1–2 Knoten je Zone | Sterntopologie hat keine zwei Enden; Abschluss an jedem Knoten würde den Bus überlasten. |
 | E36 | **Minus der Netzteile an genau einer Stelle mit PE** verbunden (SELV → PELV), Schirm einseitig | Definierter Bezug ohne Erdschleifen. Ausführung durch eine Elektrofachkraft. |
 | E37 | **Eigenes Gehäuse neben dem Lüfter**, nur Fühler- und Motorleitungen gehen in den Kanal | Keine Elektronik im feuchten Luftstrom. |

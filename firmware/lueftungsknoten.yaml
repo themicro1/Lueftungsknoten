@@ -1,0 +1,18 @@
+# Lüftungsknoten – eine Datei für alle Knoten (ab Firmware 2.12.0)
+#
+# Diese Datei ist die einzige, die im ESPHome Device Builder gebraucht wird. Jeder Knoten meldet sich als
+# "Lüftung xxxxxx" (letzte 6 Stellen der MAC). Name, Zone, Adresse, Gerätetyp und Sensoren richtet danach die
+# Lüftungs-Integration in Home Assistant ein; bis dahin bleiben die Lüfter aus.
+#
+# Erstes Flashen per USB, danach über das Netz: "esphome run lueftungsknoten.yaml" zeigt die gefundenen Knoten zur
+# Auswahl; einzeln mit "esphome upload lueftungsknoten.yaml --device lueftung-xxxxxx.local".
+#
+# Vorgaben für alle Knoten (common/basis.yaml, common/sensoren.yaml) lassen sich hier überschreiben, z. B.:
+#   wechselschwelle: "1.5"
+#   hoehe: "638m"
+substitutions:
+  name: lueftung
+  friendly_name: Lüftung
+  mac_suffix: "true"
+packages:
+  projekt: !include lueftung.yaml

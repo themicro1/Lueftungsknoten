@@ -8,20 +8,19 @@ Assistant: [../docs/home-assistant.md](../docs/home-assistant.md), Inbetriebnahm
 ## Aufbau
 
 ```
-lueftung.yaml                Projekt – von jeder Gerätedatei eingebunden; alle Optionen als Kommentar
-lueftung-single.yaml         allgemeine Gerätedatei Single (erstes Flashen, Name mit MAC-Anhang)
-lueftung-twin.yaml           allgemeine Gerätedatei Twin
-d-4-…, o-1-…, o-4-…, o-5-…   Beispiel-Gerätedateien
+lueftungsknoten.yaml         die eine Datei für alle Knoten (ab 2.12.0): bauen, flashen, aktualisieren
+lueftung.yaml                Projekt – bindet die Teile unter common/ ein
+lueftung-single/-twin.yaml   Gerätedateien bis 2.11.x (Übergang)
+d-4-…, o-1-…, o-4-…, o-5-…   Gerätedateien je Knoten bis 2.11.x (Übergang)
 secrets.example.yaml         -> nach secrets.yaml kopieren und ausfüllen (nie einchecken)
 common/basis.yaml            Board, Thread, API (inkl. Aktionen), OTA, UART, I²C, PWM, DIR-Ausgänge, NTC 1–4
-common/steuerung.yaml        Lüftersteuerung, Gerätekonfiguration und Bedienung in Home Assistant
+common/steuerung.yaml        Lüftersteuerung und Bedienung in Home Assistant
+common/einstellungen.yaml    Einstellungen je Knoten (intern) und die Aktionen für die Integration
+common/sensoren.yaml         SHT45, SCD41, SGP41, SPS30: immer enthalten, je Knoten ein- und ausschaltbar
 common/raumlogik.yaml        Raumlogik: Feuchte-Boost, lange Phasen, Beschlagschutz (immer eingebunden, ab Werk aus)
 common/diagnose.yaml         Diagnose auf Abruf: Aktion "diagnose" (immer eingebunden)
-common/sensor-sht45.yaml     Temperatur/Feuchte               ┐
-common/sensor-scd41.yaml     CO2/Temperatur/Feuchte           │ Zusatzpakete: nur in der Gerätedatei der
-common/sensor-sgp41.yaml     VOC-/NOx-Index                   │ Knoten einbinden, die den Sensor haben
-common/sensor-sps30.yaml     Feinstaub (I²C)                  │
-common/ble-praesenz.yaml     BLE-Scanner                      ┘
+common/sensor-*.yaml         leer, nur damit alte Gerätedateien gültig bleiben
+common/ble-praesenz.yaml     BLE-Scanner (nicht in der gemeinsamen Datei)
 common/thread_diag.h         Thread-Diagnose (OpenThread-API)
 components/luefterknoten/    Komponente: Busprotokoll, Koordinator, Luftbilanz, Richtungswechsel, Abtauen,
                              Wärmerückgewinnung, Lüfter-Entität; raumlogik.h/.cpp und
@@ -29,50 +28,48 @@ components/luefterknoten/    Komponente: Busprotokoll, Koordinator, Luftbilanz, 
 test/                        Simulation am PC (nicht Teil der Firmware)
 ```
 
-## Gerätedatei
+## Eine Datei für alle Knoten
 
-Je Knoten eine kleine Datei; sie legt fest, was zur Hardware gehört. Was zum Einbauort gehört (Adresse, Stockwerk,
-Richtung, NTC-Abgleich), wird in Home Assistant eingestellt und im Knoten gespeichert.
+`lueftungsknoten.yaml` passt für jeden Knoten, Single und Twin. Jeder meldet sich mit eigenem Namen
+(`lueftung-xxxxxx`, letzte 6 Stellen der MAC). Was die Knoten unterscheidet, richtet die Integration ein; es liegt im
+Flash des Knotens ([../docs/home-assistant.md](../docs/home-assistant.md#einrichtung-über-die-integration)).
+
+Vorgaben für alle Knoten lassen sich in der Datei überschreiben:
 
 ```yaml
 substitutions:
-  name: d-4-lueftung-bb3884
-  friendly_name: D 4 Lüftung bb3884
-  mac_suffix: "false"
-  geraetetyp: twin              # Pflicht: twin | single
-  # optional (Vorgaben in common/basis.yaml, alle Optionen in lueftung.yaml):
+  name: lueftung
+  friendly_name: Lüftung
+  mac_suffix: "true"
   # drehzahl: pwm               # statt "spannung": MOSFETs takten (nur für Lüfter, die PWM vertragen)
-  # pwm_frequenz: 40kHz
-  # pwm_spannung: "12"          # feste Lüfterspannung beim Takten (braucht Platinen-Nacharbeit 7)
   # auslauf_max: 4s             # Auslauf vor dem Richtungswechsel bei 100 %
-  # ntc1_abgleich: "0.2"        # Startwert für eine Ersatzplatine
-  # wechselschwelle: "1.2"      # Startwert (K)
+  # wechselschwelle: "1.2"      # K
+  # spannung_min: "7.5"         # V bis staerke_min (%)
+  # abtau_abstand: "30"         # min; weitere: abtau_grenze, abtau_staerke, abtau_spaetestens, abtau_luftstrom
+  # hoehe: "638m"               # für den SCD41
 packages:
   projekt: !include lueftung.yaml
-  sht45: !include common/sensor-sht45.yaml     # nur wenn gesteckt
 ```
 
-- Fehlt `geraetetyp`, bricht die Prüfung ab; `lueftung.yaml` allein lässt sich nicht bauen.
-- SHT45 und SCD41 zusammen: Namen eines der beiden ändern (`scd41_temperatur_name`, `scd41_feuchte_name`). Der
-  SGP41 kompensiert mit `sgp41_kompensation: sht45` (Vorgabe) oder `scd41`.
-- Ohne Paket gibt es keine Sensor-Entitäten und keine I²C-Fehler. Die Diagnose „Sensoren“ zeigt, was eingebunden
-  ist und ob es beim Start gefunden wurde.
-- `richtungswechsel` (`frei` / `paare` / `gemeinsam`) gilt vom Koordinator und gehört für alle Knoten eines
-  Stockwerks gleich in `common/basis.yaml`.
-- Gespeicherte Einstellungen hängen am Entitätsnamen: Namen in den YAML-Dateien nicht ändern.
+- Alle Vorgaben mit Erklärung: `common/basis.yaml` und `common/sensoren.yaml`.
+- `richtungswechsel` (`frei` / `paare` / `gemeinsam`) gilt vom Koordinator und muss für eine Zone gleich sein.
+- Raumtemperatur und Luftfeuchte kommen vom SHT45, sonst vom SCD41, immer beide vom selben Sensor.
+- Gespeicherte Einstellungen hängen am Entitätsnamen, auch bei internen Entitäten: Namen nicht ändern.
+- Eine neue Einstellung: interne Entität in `common/einstellungen.yaml`, dort unter `luefterknoten: settings:`
+  mit Schlüssel eintragen und in der Tabelle der Doku ergänzen.
 
 ## Bauen und Prüfen
 
 ```bash
 cp secrets.example.yaml secrets.yaml
-esphome config d-4-lueftung-bb3884.yaml        # Konfiguration prüfen
-esphome compile d-4-lueftung-bb3884.yaml       # bauen
-esphome run d-4-lueftung-bb3884.yaml --device d-4-lueftung-bb3884.local   # OTA
+esphome config lueftungsknoten.yaml            # Konfiguration prüfen
+esphome compile lueftungsknoten.yaml           # bauen, einmal für alle Knoten
+esphome upload lueftungsknoten.yaml --device lueftung-xxxxxx.local   # OTA je Knoten
 ```
 
 Vor jeder neuen Version:
 
-1. `esphome config` für alle Gerätedateien (auch `lueftung-single.yaml`, `lueftung-twin.yaml`).
+1. `esphome config` für `lueftungsknoten.yaml` und die Gerätedateien des Übergangs.
 2. Komponente am PC ohne Warnung übersetzen (siehe unten) und die Simulation laufen lassen.
 3. Sichtbare Entitäten mit der Vorversion vergleichen – Schlüssel dürfen sich nicht ändern (sonst neue Entitäten in
    HA und verlorene Einstellungen).

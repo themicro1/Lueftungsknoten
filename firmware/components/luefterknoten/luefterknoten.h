@@ -30,7 +30,7 @@ enum ActState : uint8_t { ACT_IDLE = 0, ACT_STOPPING = 1, ACT_DEAD = 2, ACT_RUN 
 // Wer mit wem wechselt (Single-Geräte; Twin entscheidet immer für sich)
 //   frei:      jedes Single für sich, Partner aus der Gegenrichtung je Wechsel neu
 //   paare:     feste Paare nach Adressreihenfolge der Single-Geräte
-//   gemeinsam: alle Single-Geräte des Stockwerks gleichzeitig
+//   gemeinsam: alle Single-Geräte der Zone gleichzeitig
 enum SwitchMode : uint8_t { SWITCH_FREE = 0, SWITCH_PAIRS = 1, SWITCH_TOGETHER = 2 };
 // Wechselbedarf eines Lüfters im Busprotokoll: 0..250 %, NEED_NONE = keine Temperaturauswertung
 static const uint8_t NEED_NONE = 0xFF;
@@ -130,6 +130,12 @@ class LuefterKnoten : public Component, public uart::UARTDevice {
   void set_address(uint8_t a);            // 0 = nicht konfiguriert, 1..14
   void set_floor(uint8_t f);              // 0 = unten, 1 = oben
   void set_fan_count(uint8_t n);          // 1 = Single, 2 = Twin
+  // Gerätetyp bestätigt (ab 2.12.0). Solange nicht, gilt die Adresse als 0: am Bus still, Lüfter aus.
+  void set_type_confirmed(bool ok);
+  bool is_type_confirmed() const { return this->type_confirmed_; }
+  // Anzeigename der Zone; leer = "Unten", "Oben", "Zone n"
+  void set_floor_name(const std::string &name) { this->floor_name_ = name; }
+  std::string get_floor_name() const;
   void set_dir_swap(uint8_t fan, bool swap);
 
   // ---- Bedienung (aus Home Assistant / Lambdas) ----
@@ -157,7 +163,7 @@ class LuefterKnoten : public Component, public uart::UARTDevice {
   float get_boost_speed() const { return this->boost_speed_; }
   // Mindeststärke (z.B. gegen Beschlag am Fenster): hebt die Stärke in "Manuell" und "Automatik" an, ohne die
   // Betriebsart zu ändern. Manuell: die Richtung bleibt, wie sie ist. Automatik: liegt die Mindeststärke über
-  // der Stärke, die die Automatik gerade fährt (Stockwerk-Stärke, im Notbetrieb höchstens fallback_speed),
+  // der Stärke, die die Automatik gerade fährt (Zonenstärke, im Notbetrieb höchstens fallback_speed),
   // läuft der Knoten wie "Manuell, Wechselbetrieb" mit der Mindeststärke und meldet das so an den Koordinator.
   // 0 = aus. "Aus" bleibt aus, ein Boost läuft mit dem höheren Wert.
   void set_min_speed(float pct);
@@ -236,6 +242,7 @@ class LuefterKnoten : public Component, public uart::UARTDevice {
   uint8_t get_coordinator() const { return this->coordinator_; }
   uint8_t get_fan_count() const { return this->fan_count_; }
   uint8_t get_address() const { return this->address_; }
+  uint8_t get_floor() const { return this->floor_; }
   bool is_configured() const { return this->address_ != 0; }
   bool has_fault() const { return this->fault_; }
   bool has_address_conflict() const { return this->conflict_seen_; }
@@ -436,6 +443,9 @@ class LuefterKnoten : public Component, public uart::UARTDevice {
   uint8_t address_{0};
   uint8_t floor_{0};
   uint8_t fan_count_{1};
+  uint8_t address_set_{0};      // eingestellte Adresse; address_ ist 0, solange der Typ nicht bestätigt ist
+  bool type_confirmed_{true};
+  std::string floor_name_;
 
   // Sollwerte
   NodeMode mode_{MODE_AUTO};
@@ -573,7 +583,7 @@ class LuefterKnoten : public Component, public uart::UARTDevice {
   uint32_t coord_since_{0};
   uint8_t member_count_{1};
   bool alone_{false};
-  float balance_{0.0f};  // Luftbilanz des Stockwerks, % eines Single-Geräts, + = mehr Zuluft
+  float balance_{0.0f};  // Luftbilanz der Zone, % eines Single-Geräts, + = mehr Zuluft
   std::vector<Member> members_;
   std::vector<uint8_t> rx_buf_;
   uint32_t rx_last_byte_{0};

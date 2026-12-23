@@ -1,23 +1,24 @@
 # Steuerung – Funktionsweise
 
-Stand Firmware 2.10.0. Parameter in `code`-Schrift stehen in `firmware/common/steuerung.yaml` bzw. in der
-Gerätedatei; Entitäten in „Anführungszeichen“ sind in Home Assistant sichtbar ([home-assistant.md](home-assistant.md)).
+Stand Firmware 2.12.0. Parameter in `code`-Schrift stehen in `firmware/common/basis.yaml` oder `steuerung.yaml` und
+gelten für alle Knoten. Namen in „Anführungszeichen“ sind Entitäten in Home Assistant oder Einstellungen, die die
+Integration je Knoten setzt ([home-assistant.md](home-assistant.md)).
 
 ## Koordinator und Teilnehmer
 
 Der Knoten mit der niedrigsten Adresse eines Busses ist **Koordinator**: Er sendet jede Sekunde ein SYNC mit Phase,
-Zuteilung der Richtungen und gemeinsamer Stockwerk-Stärke. Die übrigen Knoten (**Teilnehmer**) antworten mit
+Zuteilung der Richtungen und gemeinsamer Zonenstärke. Die übrigen Knoten (**Teilnehmer**) antworten mit
 STATUS in ihrem Zeitschlitz. Fällt der Koordinator aus, übernimmt nach einer adressabhängigen Wartezeit der
 nächste. Ohne andere Knoten läuft ein Knoten im Notbetrieb („Allein (Notbetrieb)“, höchstens `fallback_speed`
 = 30 % in Automatik). Einzelheiten: [bus-protokoll.md](bus-protokoll.md).
 
-**Sicherer Start:** Lüfter laufen erst mit Adresse und bekannter Phase (SYNC empfangen oder selbst Koordinator).
+**Sicherer Start:** Lüfter laufen erst mit Adresse, bestätigtem Gerätetyp und bekannter Phase (SYNC empfangen oder selbst Koordinator).
 Ausnahme: „Erkennen“ (15 s Zuluft mit 80 %).
 
 ## Lüfteransteuerung
 
-- **`drehzahl: spannung`** (Vorgabe): Die Stärke wird zur Lüfterspannung. Bis „Stärke bei Mindestspannung“ (20 %)
-  gilt „Lüfterspannung minimal“ (7,5 V), darüber linear bis 15,2 V bei 100 %. Die Richtungs-MOSFETs schalten die
+- **`drehzahl: spannung`** (Vorgabe): Die Stärke wird zur Lüfterspannung. Bis `staerke_min` (20 %)
+  gilt `spannung_min` (7,5 V), darüber linear bis 15,2 V bei 100 %. Die Richtungs-MOSFETs schalten die
   Masse des Lüfters und sind im Lauf voll an; U6 ist Hauptschalter und Schutz (Strombegrenzung ~1 A). Die
   Flussspannung der Einspeisediode wird stromabhängig gerechnet (Restfehler ≤ 0,2 V).
 - **`drehzahl: pwm`**: Die MOSFETs takten mit `pwm_frequenz` bei fester `pwm_spannung` – nur für Lüfter, die PWM
@@ -32,14 +33,14 @@ Ausnahme: „Erkennen“ (15 s Zuluft mit 80 %).
 **Wechselbedarf je Lüfter.** Jeder Lüfter beobachtet den Fühler, an dem die Luft den Speicher verlässt: bei Zuluft
 den inneren (die Zuluft wird kälter, sobald der Speicher leer ist), bei Abluft den äußeren (die Fortluft wird
 wärmer, sobald der Speicher voll ist); im Sommer umgekehrt. Nach 20 s Einschwingzeit merkt er sich den besten Wert
-dieser Richtung. Der Abfall seitdem, geteilt durch die „Wechselschwelle“ (1,5 K), ist der Wechselbedarf:
+dieser Richtung. Der Abfall seitdem, geteilt durch die `wechselschwelle` (1,5 K), ist der Wechselbedarf:
 100 % = kann wechseln, 200 % = muss.
 
 **Wer mit wem wechselt:**
 
 - **Twin:** entscheidet für sich, wenn das Mittel seiner beiden Lüfter 100 % erreicht (die Lüfter laufen
   gegenläufig, die Bilanz bleibt gleich).
-- **Single-Geräte** (`richtungswechsel`, für alle Knoten eines Stockwerks gleich):
+- **Single-Geräte** (`richtungswechsel`, für alle Knoten einer Zone gleich):
   - `frei` (Vorgabe): Ein Single darf allein wechseln, wenn die Luftbilanz dabei höchstens um ein Single daneben
     liegt. Sonst wechselt es mit dem Gerät der Gegenrichtung, das den höchsten Bedarf hat, sobald das Mittel
     beider 100 % erreicht – „kann + kann“, oder ein „muss“ nimmt einen Partner mit. Paare bilden sich jedes Mal neu.
@@ -66,13 +67,14 @@ gleicht nicht aus.
 
 Knoten mit **fester Richtung** (Manuell Zuluft/Abluft) zählen voll auf ihrer Seite, „Aus“ und Fehler mit null.
 Der Ausgleich läuft auch bei „Stärke Stockwerk“ 0 %. Was übrig bleibt, zeigt „Luftbilanz Stockwerk“ (+ = mehr
-Zuluft). Die Bilanz gilt je Bus, also je Stockwerk.
+Zuluft). Die Bilanz gilt je Bus, also je Zone („Stockwerk“ in
+den beiden Entitätsnamen meint die Zone; umbenannt würden sie ihren Verlauf verlieren).
 
 ## Betriebsarten
 
 | Betriebsart | Verhalten |
 |---|---|
-| Automatik | Wechselbetrieb mit der Stockwerk-Stärke, Ausgleich durch den Koordinator |
+| Automatik | Wechselbetrieb mit der Zonenstärke, Ausgleich durch den Koordinator |
 | Manuell | „Richtung manuell“ (Wechselbetrieb / Zuluft / Abluft) mit „Stärke manuell“ |
 | Aus | Lüfter aus, zählt mit null in der Bilanz |
 | Entfeuchten | Wechselbetrieb mit langen Phasen und „Entfeuchten-Stärke“ (70 %), bis jemand umschaltet |
@@ -111,11 +113,11 @@ Bei Frost kondensiert feuchte Abluft an der kalten Außenhaube und friert fest; 
 durch, und die Zuluft saugt die eigene Abluft wieder an. Das Abtauen bläst rechtzeitig warme Raumluft durch die
 Haube.
 
-- **Frost:** Außentemperatur unter „Abtauen unter“ (+1 °C), vorbei 1 K darüber. Die Außentemperatur kommt aus Home
+- **Frost:** Außentemperatur unter `abtau_grenze` (+1 °C), vorbei 1 K darüber. Die Außentemperatur kommt aus Home
   Assistant über den Koordinator ([Raumlogik → Eingänge](#eingänge)); fehlt sie oder ist sie älter als 30 min, gilt
   der kälteste Wert am Fühler außen in der letzten Zuluftphase.
-- **Abtauen:** mit „Abtauen bei Frost“ (je Gerät, Vorgabe aus) nach „Abtauen alle“ (30 min) Frostbetrieb: alle
-  Lüfter Abluft mit mindestens „Abtau-Stärke“ (60 %). Am Bus wie „Manuell, Abluft“, die anderen gleichen aus.
+- **Abtauen:** mit „Abtauen bei Frost“ (je Gerät, Vorgabe aus) nach `abtau_abstand` (30 min) Frostbetrieb: alle
+  Lüfter Abluft mit mindestens `abtau_staerke` (60 %). Am Bus wie „Manuell, Abluft“, die anderen gleichen aus.
 - **Ende:** alle Fühler außen 1 min über 12 °C, frühestens nach 2, spätestens nach 10 min (ohne Fühler außen 5 min).
   Endet es erst nach 10 min, kommt die Wärme nicht durch („Letztes Abtauen“ 600 s, Warnung im Log).
 - **Vorrang:** „Aus“, Lüfterfehler und „Erkennen“ verhindern bzw. brechen ab. „Jetzt abtauen“ geht auch ohne Frost.
@@ -137,8 +139,8 @@ Phasenart: Median aus 3 Abluftphasen je Lüfter, gemessen frühestens 8 min und 
 Frost, oder nach einem Stärkewechsel (dann so gesetzt, dass der Luftstrom beim alten Wert weitermacht).
 
 - **„Luftstrom“** = Median der letzten 3 Abluftphasen in % des Bezugs, der kleinere Wert beider Lüfter.
-- **Abtauen**, sobald der Luftstrom unter „Abtauen unter Luftstrom“ (70 %) fällt (frühestens 10 min nach dem
-  letzten), spätestens nach „Abtauen spätestens alle“ (120 min) Frostbetrieb, und nach „Abtauen alle“, solange kein
+- **Abtauen**, sobald der Luftstrom unter `abtau_luftstrom` (70 %) fällt (frühestens 10 min nach dem
+  letzten), spätestens nach `abtau_spaetestens` (120 min) Frostbetrieb, und nach `abtau_abstand`, solange kein
   aktueller Wert da ist. Den Anlass zeigt „Abtaugrund“.
 - Bekannte Grenze: Sonne auf der Haube erhöht k tagsüber; bei Sonnenuntergang kann deshalb einmal ein unnötiges
   Abtauen kommen.
@@ -146,7 +148,7 @@ Frost, oder nach einem Stärkewechsel (dann so gesetzt, dass der Luftstrom beim 
 ## Raumlogik (ab 2.10.0)
 
 Feuchte-Boost, lange Phasen und Beschlagschutz eines Fensters rechnet der Knoten selbst
-(`components/luefterknoten/raumlogik.cpp`, Einstellungen in `common/raumlogik.yaml`). Ab Werk ist beides aus.
+(`components/luefterknoten/raumlogik.cpp`, Einstellungen in `common/einstellungen.yaml`). Ab Werk ist beides aus.
 
 ### Eingänge
 
@@ -169,7 +171,8 @@ Auswahl „Feuchte-Boost“: Aus / Nur Automatik / Immer.
   mindestens „Boost Taupunktabstand“ (3 K, aus bei 2 K) über dem außen – nur dann trocknet Außenluft den Raum.
 - **Stärke:** „Boost-Stärke mit Anwesenheit“ (75 %) bzw. „… ohne Anwesenheit“ (100 %).
 - **Ende:** unter „Boost bis Feuchte“ (55 %) noch „Boost Nachlauf“ (15 min). Der Nachlauf beendet auch einen Boost
-  von Hand, der in die feuchte Phase fällt.
+  von Hand, der in die feuchte Phase fällt. Läuft beim Neustart ein Boost, übernimmt ihn die Raumlogik: Er endet nach
+  denselben Regeln.
 - **Lange Phasen:** ohne Anwesenheit und über „Lange Phasen ab Feuchte“ (75 %, aus 5 Punkte darunter).
 - **Entzug:** Wird die Raumlogik nicht mehr erlaubt (Betriebsart, Auswahl), nimmt sie nur ihren eigenen Boost
   zurück. Endet der Boost nach 8 h und ist es noch feucht, startet sie ihn neu.

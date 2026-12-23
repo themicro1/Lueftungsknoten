@@ -2,7 +2,7 @@
 
 | Datei | Inhalt |
 |---|---|
-| [systemuebersicht.md](systemuebersicht.md) | Aufbau: Knoten, Bus je Stockwerk, Koordinator, Thread, Home Assistant |
+| [systemuebersicht.md](systemuebersicht.md) | Aufbau: Knoten, Bus je Zone, Koordinator, Thread, Home Assistant |
 | [entscheidungen.md](entscheidungen.md) | Designentscheidungen mit Begründung |
 | [steuerung.md](steuerung.md) | Funktionsweise: Richtungswechsel, Luftbilanz, Betriebsarten, Boost, Mindeststärke, Abtauen, Raumlogik, Wärmerückgewinnung |
 | [bus-protokoll.md](bus-protokoll.md) | RS-485-Protokoll: Rahmen, SYNC, STATUS, Zeitschlitze, Außenluft-Block, Erweiterbarkeit |

@@ -8,18 +8,18 @@ Implementierung: `firmware/components/luefterknoten/luefterknoten.cpp`. Stand Fi
 |---|---|
 | Schnittstelle | RS-485 halbduplex, 1 Adernpaar (A/B), Transceiver U9, DE an GPIO15 |
 | Baudrate | 9600, 8N1 |
-| Topologie | ein Bus je Stockwerk, sternförmig im Schaltschrank zusammengeführt |
+| Topologie | ein Bus je Zone, sternförmig im Schaltschrank zusammengeführt |
 | Abschluss | Jumper J13, an höchstens 1–2 Knoten je Bus (die am weitesten entfernten) |
 
 ## Rahmen
 
 ```
-[0xA5][LEN][STOCKWERK][QUELLE][TYP][NUTZDATEN …][CRC16 lo][CRC16 hi]
+[0xA5][LEN][ZONE][QUELLE][TYP][NUTZDATEN …][CRC16 lo][CRC16 hi]
 ```
 
-- `LEN` = Anzahl Bytes von STOCKWERK bis Ende der Nutzdaten (höchstens 80).
+- `LEN` = Anzahl Bytes von ZONE bis Ende der Nutzdaten (höchstens 80).
 - `CRC16` (Modbus) über LEN bis Ende der Nutzdaten.
-- `QUELLE` = Adresse des Senders (1–14), `STOCKWERK` = Bus-Kennung; Rahmen eines anderen Stockwerks werden verworfen.
+- `QUELLE` = Adresse des Senders (1–14), `ZONE` = Kennung der Zone (0–255); Rahmen anderer Zonen werden verworfen.
 - Ein angefangener Rahmen wird nach 60 ms Pause verworfen. Eigene Rahmen gelten 500 ms lang als Echo.
 
 | TYP | Name | Richtung | Takt |
@@ -43,14 +43,14 @@ Den Sendezeitpunkt setzt der ESPHome-Scheduler ab Empfang des SYNC, nicht der Ta
 ## SYNC
 
 ```
-[Phase][Phasenfolge][Stockwerk-Stärke][Stärke-Folge][Anzahl][Eintragslänge]
+[Phase][Phasenfolge][Zonenstärke][Stärke-Folge][Anzahl][Eintragslänge]
 [je Teilnehmer: Adresse, Richtungsbits, Stärke, Sekunden seit Wechsel]   (Eintragslänge Bytes je Teilnehmer)
 [Luftbilanz: int8, % eines Single-Geräts]
 [Außenluft-Block, optional]
 ```
 
 - **Phase/Phasenfolge:** aktuelle Phase des Busses und ein Zähler, an dem Teilnehmer neue Wechsel erkennen.
-- **Stockwerk-Stärke/Stärke-Folge:** gemeinsamer Sollwert; ein Teilnehmer, dessen eigener Wert in HA geändert wurde,
+- **Zonenstärke/Stärke-Folge:** gemeinsamer Sollwert; ein Teilnehmer, dessen eigener Wert in HA geändert wurde,
   meldet ihn im STATUS mit neuerer Folge, der Koordinator übernimmt und verteilt ihn.
 - **Einträge:** Zuteilung je Teilnehmer (Richtung je Lüfter, Stärke nach Bilanzausgleich, Sekunden seit dem letzten
   Wechsel). Ältere Koordinatoren senden 3 Bytes je Eintrag ohne die Sekunden.
@@ -67,7 +67,7 @@ Den Sendezeitpunkt setzt der ESPHome-Scheduler ab Empfang des SYNC, nicht der Ta
 ## STATUS
 
 ```
-[Betriebsart][Lüfterzahl][manuelle Stärke][Flags][Stockwerk-Stärke][Stärke-Folge]
+[Betriebsart][Lüfterzahl][manuelle Stärke][Flags][Zonenstärke][Stärke-Folge]
 [Richtung manuell][Durchsatz je Lüfter in %][Wechselbedarf Lüfter 1][Wechselbedarf Lüfter 2]
 ```
 

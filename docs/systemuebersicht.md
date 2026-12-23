@@ -9,7 +9,7 @@
  │ Knoten │        │ Knoten │     …        │ Knoten │   je Lüfter ein Knoten (ESP32-C6)
  └───┬────┘        └────┬───┘              └────┬───┘
      │ RS-485 + 24 V    │                       │      5-adrige Sternleitung zum Schaltschrank
- ════╧══════════════════╧═══════════════════════╧════  ein Bus je Stockwerk (9600 Baud)
+ ════╧══════════════════╧═══════════════════════╧════  ein Bus je Zone (9600 Baud)
 ```
 
 ## Bestandteile
@@ -17,8 +17,8 @@
 | Teil | Aufgabe |
 |---|---|
 | **Knoten** | eine Platine je Lüftungsgerät (Single: 1 Lüfter, 2 NTC; Twin: 2 Lüfter, 4 NTC). Erzeugt die Lüfterspannung aus 24 V, schaltet die Richtung, misst die Temperaturen vor und hinter dem Keramikspeicher, optional Raumsensoren (SHT45, SCD41, SGP41, SPS30) |
-| **RS-485-Bus** | je Stockwerk ein Bus. Die Knoten stimmen Richtung, Takt und Stärke ab und halten die Luftbilanz (Zuluft = Abluft) |
-| **Koordinator** | der Knoten mit der niedrigsten Adresse am Bus. Er sendet jede Sekunde ein SYNC mit Phase, Zuteilung und Stockwerk-Stärke. Fällt er aus, übernimmt der nächste |
+| **RS-485-Bus** | je Zone ein Bus. Die Knoten stimmen Richtung, Takt und Stärke ab und halten die Luftbilanz (Zuluft = Abluft) |
+| **Koordinator** | der Knoten mit der niedrigsten Adresse am Bus. Er sendet jede Sekunde ein SYNC mit Phase, Zuteilung und Zonenstärke. Fällt er aus, übernimmt der nächste |
 | **Thread** | Anbindung an Home Assistant (ESPHome-API, OTA). Ohne Thread läuft der Bus unverändert weiter |
 | **Home Assistant** | Bedienung, Anzeige, Konfiguration. Liefert Werte, die ein Knoten nicht selbst misst (Außenluft, Raumwerte ohne eigenen Sensor oder als Ersatz, Anwesenheit) |
 
@@ -33,8 +33,8 @@
 | Außentemperatur/-feuchte | Home Assistant → Koordinator → Bus → alle Knoten |
 | Raumtemperatur/-feuchte | eigener Sensor am Knoten; ohne ihn oder bei Ausfall Home Assistant |
 | Anwesenheit im Raum | Home Assistant (z. B. Licht an) |
-| Adresse, Stockwerk, Richtungstausch, NTC-Abgleich | einmal in Home Assistant eingestellt, im Flash des Knotens gespeichert |
-| Gerätetyp, Sensoren, Drehzahl-Art | Gerätedatei je Knoten (Firmware-Build) |
+| Name, Zone, Adresse, Gerätetyp, Sensoren, Richtungstausch, NTC-Abgleich, Raumlogik | einmal über die Integration eingestellt, im Flash des Knotens gespeichert |
+| Drehzahl-Art, Wechselschwelle, Mindestspannung, Abtau-Parameter | ESPHome-Datei, für alle Knoten gleich (Firmware-Build) |
 
 ## Ausfallverhalten
 
