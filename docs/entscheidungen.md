@@ -55,7 +55,7 @@ Begründung verständlich machen.
 | E26 | **Einbauort-Einstellungen in Home Assistant**, gespeichert im Flash des Knotens (Adresse, Stockwerk, Richtungstausch, NTC-Abgleich) | Alle Knoten eines Typs bekommen dieselbe Firmware; ein Knoten wird am Einbauort eingerichtet. |
 | E27 | **Gerätedatei je Knoten** für Hardware-Eigenschaften (Gerätetyp, Sensoren, Drehzahl-Art) | Eine Firmware enthält nur, was angeschlossen ist – keine leeren Entitäten, keine I²C-Fehler im Log. |
 | E28 | **Sensoren als Zusatzpakete** (`common/sensor-*.yaml`) | Je Raum unterschiedliche Ausstattung; Pakete melden sich am Knoten an (Diagnose „Sensoren“). |
-| E29 | **Meldungen an Home Assistant drosseln** (5-min-Mittel, nur bei Änderung, Sollstärke statt Ausgangsstärke) | Ein Knoten erzeugte anfangs mehrere tausend Zustandsänderungen je Stunde; Ziel < 500/h je Knoten für Recorder und Datenbank. |
+| E29 | **Meldungen an Home Assistant drosseln**: 5- und 10-min-Werte, nur bei Änderung, Diagnose nur auf Abruf aus dem Arbeitsspeicher | Ein Knoten erzeugte anfangs mehrere tausend Zustandsänderungen je Stunde; Ziel < 500/h je Knoten für Recorder und Datenbank. Was keinen Neustart überleben muss, braucht den Recorder nicht. |
 | E30 | **Wärmebereitstellungsgrad gegen die Raumtemperatur** statt gegen den Fühler innen in der Abluft | Der Fühler sitzt am Speicher und erreicht die Raumluft in einer Phase nicht; mit ihm käme fast 100 % heraus. |
 | E31 | **Kernlogik als reines C++ ohne ESPHome-Abhängigkeit** testbar (`test/sim.cpp`) | Busablauf, Wärmemodell der Speicher, Abtauen und Raumlogik lassen sich am PC mit dem unveränderten Komponenten-Code simulieren. |
 

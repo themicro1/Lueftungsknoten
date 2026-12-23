@@ -1,0 +1,87 @@
+# Diagnose auf Abruf (ab 2.11.0): Werte, die nur der Diagnose dienen und einen Neustart nicht überleben müssen,
+# meldet der Knoten nicht mehr laufend an Home Assistant. Er hält die letzten 24 h im Arbeitsspeicher
+# (components/luefterknoten/diagnose.h), die Integration liest sie mit dieser Aktion, z. B.
+#   action: esphome.d_4_lueftung_bb3884_diagnose
+#   data: {teil: live, ab: 0}
+#   response_variable: antwort
+#
+# teil: live      Augenblickswerte
+#       verlauf   Fühler, Wechselbedarf, Stärke, Richtung, Luftstrom alle 30 s
+#       phasen    je Phase Dauer und Wärmerückgewinnung
+#       funk      Thread-Funkstrecke alle 5 min
+# ab:   Nummer des ersten gewünschten Satzes (0 = ältester). Eine Antwort fasst höchstens rund 5 kB (Grenze von
+#       ESPHome), deshalb blockweise lesen: mit "naechster" weiterfragen, bis "naechster" = "ende".
+# Aufbau der Antworten und Satzformate: docs/home-assistant.md, "Diagnose auf Abruf".
+
+interval:
+  - interval: 5min
+    startup_delay: 5min
+    then:
+      - lambda: |-
+          id(lk).add_diag_radio(id(thread_signal).state, id(thread_linkqualitaet).state, id(thread_router).state,
+                                id(thread_wiederholungen).state, id(thread_kanal_belegt).state);
+
+api:
+  actions:
+    - action: diagnose
+      supports_response: only
+      variables:
+        teil: string
+        ab: int
+      then:
+        - api.respond:
+            data: !lambda |-
+              using namespace esphome::luefterknoten;
+              const auto &d = id(lk).diagnose();
+              const uint32_t jetzt = millis();
+              root["format"] = Diagnose::FORMAT;
+              root["teil"] = teil;
+              root["jetzt"] = jetzt / 1000;     // s seit dem Start
+              if (teil == "live") {
+                const bool twin = id(lk).get_fan_count() >= 2;
+                root["luefter_1_innen"] = id(ntc1_temperatur).state;
+                root["luefter_1_aussen"] = id(ntc2_temperatur).state;
+                root["richtung_1"] = id(lk).get_dir_name(0);
+                root["wrg_1"] = id(lk).get_wrg_eta(0);
+                if (twin) {
+                  root["luefter_2_innen"] = id(ntc3_temperatur).state;
+                  root["luefter_2_aussen"] = id(ntc4_temperatur).state;
+                  root["richtung_2"] = id(lk).get_dir_name(1);
+                  root["wrg_2"] = id(lk).get_wrg_eta(1);
+                }
+                root["phase_seit"] = id(lk).get_phase_seconds();
+                root["letzte_phase"] = id(lk).get_last_phase();
+                root["letzter_zyklus"] = id(lk).get_last_cycle();
+                root["wechselbedarf"] = id(lk).get_switch_need();
+                root["richtungswechsel"] = id(lk).get_switch_stage();
+                root["luftstrom"] = id(lk).get_airflow();
+                root["thread_nachbarn"] = id(thread_router).state;
+                root["thread_wiederholungen"] = id(thread_wiederholungen).state;
+                root["thread_kanal_belegt"] = id(thread_kanal_belegt).state;
+                return;
+              }
+              uint32_t von = ab < 0 ? 0 : static_cast<uint32_t>(ab);
+              // höchstens 3 kB Sätze = 4 kB Text je Antwort
+              auto antwort = [&](const auto &ring, auto satz, uint32_t takt_ms, uint32_t zuletzt_ms) {
+                using T = decltype(satz);
+                std::vector<T> block(3000 / sizeof(T));
+                size_t n = ring.lesen(von, block.data(), block.size());
+                root["ab"] = von;
+                root["naechster"] = von + n;
+                root["ende"] = ring.ende();
+                root["satz"] = sizeof(T);
+                if (takt_ms != 0) {
+                  root["takt"] = takt_ms / 1000;                 // s zwischen zwei Sätzen
+                  root["alter"] = (jetzt - zuletzt_ms) / 1000;   // s seit dem neuesten Satz
+                }
+                root["daten"] = base64_encode(reinterpret_cast<const uint8_t *>(block.data()), n * sizeof(T));
+              };
+              if (teil == "verlauf") {
+                antwort(d.verlauf, DiagVerlauf{}, Diagnose::VERLAUF_MS, d.verlauf_ms);
+              } else if (teil == "phasen") {
+                antwort(d.phasen, DiagPhase{}, 0, 0);
+              } else if (teil == "funk") {
+                antwort(d.funk, DiagFunk{}, Diagnose::FUNK_MS, d.funk_ms);
+              } else {
+                root["fehler"] = "unbekannter teil";
+              }

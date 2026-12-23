@@ -579,48 +579,6 @@ sensor:
     lambda: return id(lk).get_member_count();
     filters:
       - delta: 0.5
-  # Phasendauer ab 2.9.2 nur intern (zählte alle 30 s hoch, ~120 Meldungen/h); die Dauer jeder Phase steht in
-  # "Letzte Phase". In Home Assistant bleibt die Entität als "nicht mehr bereitgestellt" stehen (löschbar).
-  - platform: template
-    name: "Phasendauer"
-    internal: true
-    icon: mdi:timer-outline
-    unit_of_measurement: "s"
-    accuracy_decimals: 0
-    update_interval: 30s
-    lambda: return id(lk).get_phase_seconds();
-  # Für Auswertungen und Grafiken: ein Wert je Richtungswechsel, gemessen von Beginn zu Beginn (samt
-  # Umschaltpause, wie der Koordinator taktet). Phase = eine Richtung, Zyklus = Zuluft + Abluft (die letzten
-  # beiden Phasen). Feste Richtung von Hand, Abtauen und Erkennen zählen nicht mit (Wert bleibt stehen);
-  # unbekannt, solange die Lüfter stehen (Aus, Lüfterfehler).
-  - platform: template
-    name: "Letzte Phase"
-    icon: mdi:timer-check-outline
-    device_class: duration
-    state_class: measurement
-    unit_of_measurement: "s"
-    accuracy_decimals: 0
-    update_interval: 1s
-    lambda: |-
-      static uint32_t seen = 0;
-      uint32_t seq = id(lk).get_last_phase_seq();
-      if (seq == seen) return {};
-      seen = seq;
-      return id(lk).get_last_phase();
-  - platform: template
-    name: "Letzter Zyklus"
-    icon: mdi:sync
-    device_class: duration
-    state_class: measurement
-    unit_of_measurement: "s"
-    accuracy_decimals: 0
-    update_interval: 1s
-    lambda: |-
-      static uint32_t seen = 0;
-      uint32_t seq = id(lk).get_last_cycle_seq();
-      if (seq == seen) return {};
-      seen = seq;
-      return id(lk).get_last_cycle();
   # Dauer des letzten Abtauens; 600 s = Höchstdauer: die Wärme kam nicht durch (Außenhaube vereist/zugesetzt?)
   - platform: template
     name: "Letztes Abtauen"
@@ -637,86 +595,15 @@ sensor:
       if (seq == seen) return {};
       seen = seq;
       return id(lk).get_last_defrost();
-  # Luftstrom durch die Außenhaube in % des Bezugs (ab 2.7.0): wie schnell der Fühler außen in der Abluft warm
-  # wird, verglichen mit dem besten Wert seit dem letzten Abtauen bei gleicher Stärke. 100 % = Haube frei,
-  # sinkt, wenn die Haube vereist. Ein Wert je Abluftphase; unbekannt, solange der Bezug gemessen wird
-  # (nach Abtauen, Start oder einer anderen Stärke einige Minuten) oder in fester Richtung.
-  - platform: template
-    name: "Luftstrom"
-    icon: mdi:weather-windy
-    state_class: measurement
-    unit_of_measurement: "%"
-    accuracy_decimals: 0
-    update_interval: 2s
-    lambda: |-
-      static uint32_t seen = 0;
-      uint32_t seq = id(lk).get_airflow_seq();
-      if (seq == seen) return {};
-      seen = seq;
-      return id(lk).get_airflow();
-  # Leistungsbewertung (ab 2.9.2, Meldungen ab 2.9.3). "letzte Phase" = Wärmebereitstellungsgrad der letzten
-  # vollen Zuluftphase im Wechselbetrieb (feste Richtung, Abtauen, Erkennen zählen nicht), je Lüfter einmal am Ende
-  # der Zuluftphase: (Zuluft - Außenluft) / (Raum - Außenluft), aus den Fühlermitteln im Sekundentakt. Raum =
-  # Raumtemperatur des Knotens (SHT45/SCD41-Paket) oder aus Home Assistant (common/raumtemperatur-ha.yaml), gemittelt
-  # über die Zuluftphase und die Abluftphase davor; ohne sie, bei weniger als 3 K Raum/außen (min_delta) oder
-  # außerhalb 0–105 % unbekannt.
-  # Zuluft, Außenluft, Abluft: 5-min-Mittel (nach Dauer gewichtet) über die in den 5 min ausgewerteten Zuluftphasen.
-  # Abluft = die Bezugstemperatur Raum, wie im Grad verwendet (bis 2.9.2: Fühler innen in der Abluftphase, der die
-  # Raumluft nicht erreicht, D 4 ~18 statt ~20,5 °C). Ohne ausgewertete Phase in den 5 min keine neue Meldung.
+  # Leistungsbewertung (ab 2.9.2): Wärmebereitstellungsgrad je voller Zuluftphase im Wechselbetrieb (feste Richtung,
+  # Abtauen, Erkennen zählen nicht): (Zuluft - Außenluft) / (Raum - Außenluft), aus den Fühlermitteln im
+  # Sekundentakt. Raum = Raumtemperatur des Knotens (SHT45/SCD41-Paket) oder aus Home Assistant, gemittelt über die
+  # Zuluftphase und die Abluftphase davor; ohne sie, bei weniger als 3 K Raum/außen (min_delta) oder außerhalb
+  # 0–105 % unbekannt. Ab 2.11.0 meldet der Knoten das Mittel über 10 min und das Tagesmittel; die einzelnen Phasen
+  # stehen im Diagnosepuffer (common/diagnose.yaml).
   # Tagesmittel: gleitend über 24 h (96 × 15 min), nach Phasendauer gewichtet, nur eingeschwungener Wechselbetrieb
   # (ab 20 min nach Start, Abtauen, fester Richtung oder Aus); gemeldet alle 15 min, für beide Lüfter gleich erst ab
   # 30 min eingeschwungenem Betrieb in den 24 h.
-  - platform: template
-    name: "WRG Lüfter 1 letzte Phase"
-    icon: mdi:heat-wave
-    state_class: measurement
-    unit_of_measurement: "%"
-    accuracy_decimals: 1
-    update_interval: 1s
-    lambda: |-
-      static uint32_t seen = 0;
-      if (id(lk).get_wrg_eta_seq(0) == seen) return {};
-      seen = id(lk).get_wrg_eta_seq(0);
-      return id(lk).get_wrg_eta(0);
-  - platform: template
-    name: "WRG Lüfter 1 Zuluft"
-    icon: mdi:thermometer-chevron-down
-    device_class: temperature
-    state_class: measurement
-    unit_of_measurement: "°C"
-    accuracy_decimals: 1
-    update_interval: 1s
-    lambda: |-
-      static uint32_t seen = 0;
-      if (id(lk).get_wrg_avg_seq() == seen) return {};
-      seen = id(lk).get_wrg_avg_seq();
-      return id(lk).get_wrg_supply(0);
-  - platform: template
-    name: "WRG Lüfter 1 Abluft"
-    icon: mdi:thermometer-chevron-up
-    device_class: temperature
-    state_class: measurement
-    unit_of_measurement: "°C"
-    accuracy_decimals: 1
-    update_interval: 1s
-    lambda: |-
-      static uint32_t seen = 0;
-      if (id(lk).get_wrg_avg_seq() == seen) return {};
-      seen = id(lk).get_wrg_avg_seq();
-      return id(lk).get_wrg_exhaust(0);
-  - platform: template
-    name: "WRG Lüfter 1 Außenluft"
-    icon: mdi:thermometer
-    device_class: temperature
-    state_class: measurement
-    unit_of_measurement: "°C"
-    accuracy_decimals: 1
-    update_interval: 1s
-    lambda: |-
-      static uint32_t seen = 0;
-      if (id(lk).get_wrg_avg_seq() == seen) return {};
-      seen = id(lk).get_wrg_avg_seq();
-      return id(lk).get_wrg_outdoor(0);
   - platform: template
     name: "WRG Lüfter 1 Tagesmittel"
     icon: mdi:heat-wave
@@ -730,61 +617,6 @@ sensor:
       seen = id(lk).get_wrg_day_seq();
       return id(lk).get_wrg_day(0);
   - platform: template
-    name: "WRG Lüfter 2 letzte Phase"
-    internal: ${ (geraetetyp | default('')) | lower != 'twin' }
-    icon: mdi:heat-wave
-    state_class: measurement
-    unit_of_measurement: "%"
-    accuracy_decimals: 1
-    update_interval: 1s
-    lambda: |-
-      static uint32_t seen = 0;
-      if (id(lk).get_wrg_eta_seq(1) == seen) return {};
-      seen = id(lk).get_wrg_eta_seq(1);
-      return id(lk).get_wrg_eta(1);
-  - platform: template
-    name: "WRG Lüfter 2 Zuluft"
-    internal: ${ (geraetetyp | default('')) | lower != 'twin' }
-    icon: mdi:thermometer-chevron-down
-    device_class: temperature
-    state_class: measurement
-    unit_of_measurement: "°C"
-    accuracy_decimals: 1
-    update_interval: 1s
-    lambda: |-
-      static uint32_t seen = 0;
-      if (id(lk).get_wrg_avg_seq() == seen) return {};
-      seen = id(lk).get_wrg_avg_seq();
-      return id(lk).get_wrg_supply(1);
-  - platform: template
-    name: "WRG Lüfter 2 Abluft"
-    internal: ${ (geraetetyp | default('')) | lower != 'twin' }
-    icon: mdi:thermometer-chevron-up
-    device_class: temperature
-    state_class: measurement
-    unit_of_measurement: "°C"
-    accuracy_decimals: 1
-    update_interval: 1s
-    lambda: |-
-      static uint32_t seen = 0;
-      if (id(lk).get_wrg_avg_seq() == seen) return {};
-      seen = id(lk).get_wrg_avg_seq();
-      return id(lk).get_wrg_exhaust(1);
-  - platform: template
-    name: "WRG Lüfter 2 Außenluft"
-    internal: ${ (geraetetyp | default('')) | lower != 'twin' }
-    icon: mdi:thermometer
-    device_class: temperature
-    state_class: measurement
-    unit_of_measurement: "°C"
-    accuracy_decimals: 1
-    update_interval: 1s
-    lambda: |-
-      static uint32_t seen = 0;
-      if (id(lk).get_wrg_avg_seq() == seen) return {};
-      seen = id(lk).get_wrg_avg_seq();
-      return id(lk).get_wrg_outdoor(1);
-  - platform: template
     name: "WRG Lüfter 2 Tagesmittel"
     internal: ${ (geraetetyp | default('')) | lower != 'twin' }
     icon: mdi:heat-wave
@@ -797,17 +629,47 @@ sensor:
       if (id(lk).get_wrg_day_seq() == seen) return {};
       seen = id(lk).get_wrg_day_seq();
       return id(lk).get_wrg_day(1);
-  # 0 % direkt nach dem Wechsel, 100 % = Speicher am Ende ("kann"), 200 % = "muss". Ab 2.9.2 höchstens ein
-  # Wert je Minute (bis 2.9.1 zusätzlich bei jeder Änderung >= 10 %)
+  # 10-min-Mittel (ab 2.11.0) für die Langzeitstatistik: nach Dauer gewichtet über die in den 10 min ausgewerteten
+  # Phasen; unbekannt ohne ausgewertete Phase (z. B. Aus, feste Richtung, zu wenig Temperaturunterschied)
   - platform: template
-    name: "Wechselbedarf"
-    icon: mdi:swap-horizontal
+    name: "WRG Lüfter 1 Mittel 10 min"
+    icon: mdi:heat-wave
+    state_class: measurement
     unit_of_measurement: "%"
+    accuracy_decimals: 1
+    update_interval: 1s
+    lambda: |-
+      static uint32_t seen = 0;
+      if (id(lk).get_mean10_seq() == seen) return {};
+      seen = id(lk).get_mean10_seq();
+      return id(lk).get_wrg_mean10(0);
+  - platform: template
+    name: "WRG Lüfter 2 Mittel 10 min"
+    internal: ${ (geraetetyp | default('')) | lower != 'twin' }
+    icon: mdi:heat-wave
+    state_class: measurement
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+    update_interval: 1s
+    lambda: |-
+      static uint32_t seen = 0;
+      if (id(lk).get_mean10_seq() == seen) return {};
+      seen = id(lk).get_mean10_seq();
+      return id(lk).get_wrg_mean10(1);
+  # Dauer einer Richtung im Wechselbetrieb, von Beginn zu Beginn (samt Umschaltpause)
+  - platform: template
+    name: "Phasendauer Mittel 10 min"
+    icon: mdi:timer-check-outline
+    device_class: duration
+    state_class: measurement
+    unit_of_measurement: "s"
     accuracy_decimals: 0
-    update_interval: 5s
-    lambda: return id(lk).get_switch_need();
-    filters:
-      - throttle: 60s
+    update_interval: 1s
+    lambda: |-
+      static uint32_t seen = 0;
+      if (id(lk).get_mean10_seq() == seen) return {};
+      seen = id(lk).get_mean10_seq();
+      return id(lk).get_phase_mean10();
 
 # Grund der Mindeststärke (ab 2.7.1): setzt die Automation, die die Mindeststärke setzt (z.B. "Beschlagschutz",
 # "Fenster trocknen"); steht dann im Zustand statt "Mindeststärke". Mindeststärke 0 löscht ihn.
@@ -882,41 +744,6 @@ text_sensor:
     lambda: |-
       static std::string last = "?";
       std::string v = id(lk).get_defrost_reason();
-      if (v == last) return {};
-      last = v;
-      return v;
-  # ab 2.9.2 nur intern (wechselte zweimal je Phase, ~140 Meldungen/h); Ist-Zustand steht in "Zustand"
-  - platform: template
-    name: "Richtungswechsel"     # noch nicht / kann / muss / lange Phase / wechselt / fest / Abtauen / aus
-    internal: true
-    icon: mdi:swap-horizontal-variant
-    update_interval: 2s
-    lambda: |-
-      static std::string last;
-      std::string v = id(lk).get_switch_stage();
-      if (v == last) return {};
-      last = v;
-      return v;
-  - platform: template
-    name: "Richtung Lüfter 1"
-    icon: mdi:arrow-left-right
-    disabled_by_default: true   # ab 2.9.3: wechselt jede Phase, füllt sonst "Aktivität" in HA
-    update_interval: 2s
-    lambda: |-
-      static std::string last;
-      std::string v = id(lk).get_dir_name(0);
-      if (v == last) return {};
-      last = v;
-      return v;
-  - platform: template
-    name: "Richtung Lüfter 2"
-    icon: mdi:arrow-left-right
-    disabled_by_default: true   # ab 2.9.3: wechselt jede Phase, füllt sonst "Aktivität" in HA
-    internal: ${ (geraetetyp | default('')) | lower != 'twin' }
-    update_interval: 2s
-    lambda: |-
-      static std::string last;
-      std::string v = id(lk).get_dir_name(1);
       if (v == last) return {};
       last = v;
       return v;

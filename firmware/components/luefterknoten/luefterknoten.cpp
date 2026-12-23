@@ -115,6 +115,11 @@ void LuefterKnoten::setup() {
   this->wrg_bin_start_ = now;
   this->wrg_avg_start_ = now;
   this->wrg_seq_start_ = now;
+  this->mean10_start_ = now;
+  this->diag_.verlauf_ms = now;
+  this->diag_.funk_ms = now;
+  if (!this->diag_.anlegen())
+    ESP_LOGW(TAG, "Zu wenig Speicher für den Diagnosepuffer");
   this->rx_buf_.reserve(96);
 }
 
@@ -976,6 +981,7 @@ void LuefterKnoten::loop() {
   this->evaluate_storage_();
   this->update_actuators_();
   this->update_wrg_(now);
+  this->update_diag_(now);
 }
 
 // ---------------- Bus: Empfang ----------------
@@ -1961,8 +1967,14 @@ void LuefterKnoten::begin_run_(uint32_t now) {
   bool direct = now - this->run_end_ms_ <= std::max(this->stop_time_, this->stop_time_max_) + this->dead_time_ + 5000;
   if (!alternating || !direct || dir == DIR_OFF || ref != this->run_ref_ || dir == this->run_dir_)
     this->regular_runs_ = 0;
-  if (this->regular_runs_ >= 2)
+  if (this->regular_runs_ >= 2) {
     set_stat_(this->last_phase_s_, this->last_phase_seq_, (now - this->dir_start_ms_) / 1000.0f);
+    this->phase_sum10_ += this->last_phase_s_;
+    this->phase_n10_++;
+    this->record_phase_(now, this->last_phase_s_);
+  } else {
+    this->record_phase_(now, NAN);
+  }
   if (this->regular_runs_ >= 3)
     set_stat_(this->last_cycle_s_, this->last_cycle_seq_, (now - this->prev_run_start_) / 1000.0f);
   this->prev_run_start_ = this->dir_start_ms_;
@@ -2111,6 +2123,13 @@ void LuefterKnoten::finish_wrg_(bool full) {
     w.eta = round1(eta);
     w.eta_seq++;
     this->wrg_seq_++;
+    if (!std::isnan(eta)) {
+      w.m10_num += eta * sec;
+      w.m10_den += sec;
+    }
+    w.diag = {millis() / 1000, 0, diag_i16(eta, 10.0f), diag_i16(t_in, 100.0f), diag_i16(t_out, 100.0f), diag_i16(room, 100.0f),
+              static_cast<uint8_t>(i + 1), DIR_IN};
+    w.diag_pending = true;
     w.avg_w += sec;
     w.avg_zul += t_in * sec;
     w.avg_aul += t_out * sec;
@@ -2125,6 +2144,76 @@ void LuefterKnoten::finish_wrg_(bool full) {
     ESP_LOGD(TAG, "WRG Lüfter %u: Zuluft %.2f °C, Außenluft %.2f °C, Raum %.2f °C -> %.1f %% (%u s%s)", i + 1, t_in,
              t_out, room, eta, w.n, settled ? "" : ", Tagesmittel: noch nicht eingeschwungen");
   }
+}
+
+// ---------------- 10-min-Mittel und Diagnosepuffer (ab 2.11.0) ----------------
+void LuefterKnoten::update_diag_(uint32_t now) {
+  if (now - this->mean10_start_ >= MEAN10_MS) {
+    this->mean10_start_ = (now - this->mean10_start_ >= 2 * MEAN10_MS) ? now : this->mean10_start_ + MEAN10_MS;
+    for (auto &w : this->wrg_) {
+      w.mean10 = w.m10_den > 0.0f ? round1(w.m10_num / w.m10_den) : NAN;
+      w.m10_num = w.m10_den = 0.0f;
+    }
+    this->phase_mean10_ = this->phase_n10_ > 0 ? round1(this->phase_sum10_ / this->phase_n10_) : NAN;
+    this->phase_sum10_ = 0.0f;
+    this->phase_n10_ = 0;
+    this->mean10_seq_++;
+  }
+  if (now - this->diag_.verlauf_ms >= Diagnose::VERLAUF_MS) {
+    // fester Takt, damit die Zeit aus der Satznummer folgt
+    this->diag_.verlauf_ms += Diagnose::VERLAUF_MS;
+    DiagVerlauf v{};
+    for (uint8_t i = 0; i < 2; i++) {
+      const auto &f = this->fans_[i];
+      bool used = i < this->fan_count_;
+      v.temp[2 * i] = used && f.inner != nullptr && f.inner->has_state() ? diag_i16(f.inner->state, 100.0f) : DIAG_LEER;
+      v.temp[2 * i + 1] =
+          used && f.outer != nullptr && f.outer->has_state() ? diag_i16(f.outer->state, 100.0f) : DIAG_LEER;
+      if (used)
+        v.richtung |= static_cast<uint8_t>(f.dir) << (2 * i);
+    }
+    v.bedarf = diag_u8(this->get_switch_need());
+    v.staerke = diag_u8(this->run_speed_);
+    v.luftstrom = diag_u8(this->flow_index_);
+    this->diag_.verlauf.schreiben(v);
+  }
+}
+
+void LuefterKnoten::record_phase_(uint32_t now, float seconds) {
+  bool any = false;
+  for (auto &w : this->wrg_) {
+    if (!w.diag_pending)
+      continue;
+    w.diag_pending = false;
+    // Dauer von Beginn zu Beginn wie "Letzte Phase"; unterbrochene Folge: Ende des Laufs und Dauer 0 = unbekannt
+    if (!std::isnan(seconds)) {
+      w.diag.ende = now / 1000;
+      w.diag.dauer = static_cast<uint16_t>(std::min(6553.0f, seconds) * 10.0f);
+    }
+    this->diag_.phasen.schreiben(w.diag);
+    any = true;
+  }
+  if (any || std::isnan(seconds))
+    return;
+  // Phase ohne ausgewertete Zuluft (Single in der Abluft, Fühler fehlen): nur die Dauer
+  DiagPhase p{};
+  p.ende = now / 1000;
+  p.dauer = static_cast<uint16_t>(std::min(6553.0f, seconds) * 10.0f);
+  p.wrg = p.zuluft = p.aussen = p.raum = DIAG_LEER;
+  p.luefter = this->run_ref_ + 1;
+  p.richtung = this->run_dir_;
+  this->diag_.phasen.schreiben(p);
+}
+
+void LuefterKnoten::add_diag_radio(float rssi, float lq, float neighbors, float retries, float cca) {
+  DiagFunk f{};
+  f.rssi = std::isnan(rssi) ? 0 : static_cast<int8_t>(std::max(-127.0f, std::min(0.0f, rssi)));
+  f.qualitaet = diag_u8(lq);
+  f.nachbarn = diag_u8(neighbors < 0.0f ? NAN : neighbors);
+  f.wiederholungen = diag_u8(retries);
+  f.kanal_belegt = diag_u8(cca);
+  this->diag_.funk_ms = millis();
+  this->diag_.funk.schreiben(f);
 }
 
 // Lüfter stehen: keine aktuelle Bewertung (NAN nur einmal melden); das Tagesmittel läuft weiter

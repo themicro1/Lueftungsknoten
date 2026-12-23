@@ -52,9 +52,10 @@ dieser Richtung. Der Abfall seitdem, geteilt durch die „Wechselschwelle“ (1,
   Wechselbedarf nach Zeit, 100 % bei `fixed_period` (70 s).
 - Knoten mit fester Richtung, „Aus“ oder Fehler wechseln nicht mit, zählen aber in der Bilanz.
 
-**„Letzte Phase“ / „Letzter Zyklus“** werden beim Anlauf der nächsten Richtung gemeldet (von Beginn zu Beginn,
-samt Umschaltpause). Feste Richtung, Abtauen und „Erkennen“ zählen nicht; der erste Lauf danach wird nicht
-gemeldet, damit keine Phase eine Unterbrechung enthält. Beide mit `state_class: measurement` (Langzeitstatistik).
+**Phasendauer** zählt von Beginn zu Beginn, samt Umschaltpause. Feste Richtung, Abtauen und „Erkennen“ zählen nicht;
+der erste Lauf danach auch nicht, damit keine Phase eine Unterbrechung enthält. An Home Assistant geht „Phasendauer
+Mittel 10 min“ (Langzeitstatistik); die einzelnen Phasen stehen im Diagnosepuffer
+([home-assistant.md](home-assistant.md#diagnose-auf-abruf)).
 
 ## Luftbilanz
 
@@ -220,20 +221,21 @@ Außenluft oder außerhalb 0–105 % bleibt der Grad unbekannt.
 
 | Sensor | Wert |
 |---|---|
-| WRG Lüfter x letzte Phase | Grad der letzten Zuluftphase |
-| WRG Lüfter x Zuluft / Außenluft / Abluft | 5-min-Mittel Fühler innen bzw. außen in den Zuluftphasen, bzw. Bezugstemperatur Raum |
+| WRG Lüfter x Mittel 10 min | nach Phasendauer gewichtet über die in den 10 min ausgewerteten Zuluftphasen; unbekannt ohne ausgewertete Phase |
 | WRG Lüfter x Tagesmittel | gleitend über 24 h (96 × 15 min), nach Phasendauer gewichtet, nur eingeschwungene Phasen (ab 20 min nach Start, Abtauen, fester Richtung oder Aus), gültig ab 30 min solcher Phasen |
+
+Grad, Zuluft, Außenluft und Raum jeder einzelnen Phase der letzten 24 h stehen im Diagnosepuffer.
 
 Eingeschwungen, weil nach dem Abtauen der Speicher warm ist und die folgenden Zuluftphasen deutlich zu viel zeigen.
 Bei wenig Luft (≤ 30 %) erreicht der Fühler außen die Außenluft nicht ganz; der Grad liegt dann zu hoch.
 
 ## Thread-Verbindung
 
-Diagnose im Minutentakt (auch im USB-Log): Signal, Linkqualität, Router-Nachbarn, Sendewiederholungen, Kanal belegt,
-Partitionswechsel, Anmeldeversuche. Ein Router, der den Border Router eine Weile nicht hört, wird Leader einer
+Diagnose im Minutentakt (auch im USB-Log): Signal, Linkqualität, Partitionswechsel, Anmeldeversuche; Router-Nachbarn,
+Sendewiederholungen und Kanal belegt nur auf Abruf. Ein Router, der den Border Router eine Weile nicht hört, wird Leader einer
 eigenen Partition und findet bei schwacher Strecke nicht von selbst zurück. Der Knoten meldet sich deshalb nach
 3 min allein in eigener Partition selbst neu an (zuerst als Child beim Border Router), ohne Neustart. Als letzte
-Stufe startet ESPHome nach 15 min ohne Home Assistant neu (`api: reboot_timeout`).
+Stufe startet ESPHome nach 30 min ohne Home Assistant neu (`api: reboot_timeout`, bis 2.10.2 15 min); der Diagnosepuffer ist danach leer.
 
 Erfahrung: Ein Border Router, dessen Funkchip über das Netzwerk (TCP) angebunden ist, verliert unter Last den
 Funkchip („RCP failure“); die OTBR-Dokumentation rät davon ab. Ein eigenständiger Border Router ist stabiler.

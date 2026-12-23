@@ -2,7 +2,7 @@
 
 Jeder Knoten ist ein ESPHome-Gerät (Thread, verschlüsselte API). Diese Seite beschreibt, was ein Knoten anbietet
 und was er von Home Assistant erwartet – auch als Schnittstelle für die Integration
-[HA-Lueftungsknoten](https://github.com/themicro1/HA-Lueftungsknoten). Stand Firmware 2.10.2.
+[HA-Lueftungsknoten](https://github.com/themicro1/HA-Lueftungsknoten). Stand Firmware 2.11.0.
 
 ## API-Aktionen
 
@@ -14,6 +14,7 @@ z. B. `esphome.d_4_lueftung_bb3884_aussenluft`).
 | `aussenluft` | `temperatur` (float, °C), `feuchte` (float, % rF) | nur an den **Koordinator** jedes Busses (Busrolle „Koordinator“ oder „Allein (Notbetrieb)“); er verteilt Temperatur und Taupunkt über den Bus | alle 5 min und bei Änderung |
 | `raumwerte` | `temperatur` (float, °C), `feuchte` (float, % rF) | an jeden Knoten mit bekannter Quelle, auch mit eigenem SHT45/SCD41 (der hat Vorrang; ab 2.10.2 Ersatz, wenn er ausfällt); beide Werte vom selben Gerät (z. B. Raumthermostat), nie vom Knoten selbst | alle 5 min und bei Änderung |
 | `anwesenheit` | `anwesend` (bool) | an Knoten mit Raumlogik | bei Änderung und alle 5 min |
+| `diagnose` (ab 2.11.0, nur mit Antwort) | `teil` (string), `ab` (int) | an jeden Knoten | nur bei Bedarf, siehe [Diagnose auf Abruf](#diagnose-auf-abruf) |
 
 - Jeder Wert gilt **30 min**; danach rechnet der Knoten ohne ihn (siehe [steuerung.md](steuerung.md#fehlende-werte)).
 - **Unbekannt** senden: einen Wert außerhalb des gültigen Bereichs (z. B. `-999`).
@@ -107,14 +108,13 @@ ihrem Paket; beim Single fehlen alle Entitäten des zweiten Lüfters.
 | Raumlogik | Status der Raumlogik |
 | Lüfterstärke aktuell | Sollstärke, die der Knoten fährt (Boost, Mindeststärke, Abtauen eingerechnet) |
 | Luftbilanz Stockwerk | Rest-Ungleichgewicht in % eines Single-Geräts, + = mehr Zuluft |
-| Lüfter x innen / außen | NTC-Fühler (5-min-Mittel) |
+| Lüfter x innen / außen Minimum / Maximum 10 min | NTC-Fühler, kleinster und größter Messwert je 10 min (Langzeitstatistik) |
 | Raumtemperatur, Luftfeuchte, CO2, VOC, NOx, PM … | Raumsensoren (Pakete) |
 | Taupunkt, Taupunktabstand außen, Fenster Randtemperatur, Fenster Taupunktreserve | Raumlogik (5-min-Mittel) |
 | Feuchte hoch, Außenluft trockener, Fenster Beschlaggefahr, Fenster nass, Fenster trocknen | Raumlogik (binär); „Fenster nass“ ab 2.10.1 ohne Geräteklasse, damit es nicht als Wassermelder unter „Sicherheit“ erscheint |
-| Frost, Abtauen, Letztes Abtauen, Luftstrom, Abtaugrund | Abtauen |
-| Wechselbedarf, Letzte Phase, Letzter Zyklus | Richtungswechsel (Langzeitstatistik) |
-| WRG Lüfter x letzte Phase / Zuluft / Außenluft / Abluft / Tagesmittel | Wärmerückgewinnung |
-| Richtung Lüfter 1/2 | Zuluft / Abluft / Aus; standardmäßig deaktiviert (wechselt jede Phase) |
+| Frost, Abtauen, Letztes Abtauen, Abtaugrund | Abtauen |
+| Phasendauer Mittel 10 min | Richtungswechsel (Langzeitstatistik); unbekannt ohne Wechselbetrieb |
+| WRG Lüfter x Mittel 10 min / Tagesmittel | Wärmerückgewinnung (Langzeitstatistik) |
 
 ### Konfiguration (Kategorie „Konfiguration“)
 
@@ -141,14 +141,51 @@ Schlüssel aus dem Entitätsnamen: Wer Namen in den YAML-Dateien ändert, verlie
 Gerät, Hostname, Busrolle (Koordinator / Teilnehmer / Allein (Notbetrieb) / Suche / Nicht konfiguriert), Teilnehmer
 am Bus, Adresskonflikt, Konfiguration (Version · Gerätetyp · Drehzahl · Auslauf · Richtungswechsel · Abtauen · Netz),
 Sensoren (eingebundene Pakete, gefunden/fehlt), Eingänge (Herkunft der Raumlogik-Werte), Lüfterfehler,
-Lüfterspannung, Thread Signal/Linkqualität/Router-Nachbarn/Sendewiederholungen/Kanal belegt/Partitionswechsel/
-Anmeldeversuche/Rolle/Kanal, Laufzeit, Freier Speicher, Schleifenzeit.
+Lüfterspannung, Thread Signal/Linkqualität/Partitionswechsel/Anmeldeversuche/Rolle/Kanal, Laufzeit, Freier Speicher,
+Schleifenzeit.
+
+## Diagnose auf Abruf
+
+Ab 2.11.0 meldet der Knoten Werte, die nur der Diagnose dienen, nicht mehr laufend. Er hält die letzten 24 h im
+Arbeitsspeicher (rund 60 kB), die Aktion `diagnose` liest sie. Nach einem Neustart ist der Puffer leer.
+
+```yaml
+action: esphome.d_4_lueftung_bb3884_diagnose
+data: {teil: live, ab: 0}
+response_variable: antwort
+```
+
+Jede Antwort enthält `format` (1), `teil` und `jetzt` (Sekunden seit dem Start). Unbekannte Werte sind `null`.
+
+**`live`**: `luefter_x_innen`, `luefter_x_aussen` (°C), `richtung_x` (Zuluft / Abluft / Aus), `wrg_x` (% der letzten
+Zuluftphase), `phase_seit`, `letzte_phase`, `letzter_zyklus` (s), `wechselbedarf` (%), `richtungswechsel` (Text),
+`luftstrom` (%), `thread_nachbarn`, `thread_wiederholungen`, `thread_kanal_belegt` (%). Beim Single fehlen die Werte
+des zweiten Lüfters.
+
+**`verlauf`, `phasen`, `funk`** liefern Sätze fester Länge als Base64 in `daten` (little-endian), höchstens 3000 Byte
+je Antwort, weil ESPHome Antworten über rund 5 kB abschneidet. `ab` ist die Nummer des ersten gewünschten Satzes; die
+Antwort nennt `ab` (tatsächlich erster Satz), `naechster` (damit weiterfragen, bis `naechster` = `ende`) und `satz`
+(Byte je Satz). Zählt `ende` rückwärts, hat der Knoten neu gestartet. Bei `verlauf` und `funk` folgt die Zeit aus
+`takt` (s zwischen zwei Sätzen) und `alter` (s seit dem neuesten Satz, Nummer `ende` − 1).
+
+| Teil | Satz | Felder |
+|---|---|---|
+| `verlauf` | 12 Byte, alle 30 s, 2880 Sätze | int16 × 4 Lüfter 1 innen, 1 außen, 2 innen, 2 außen (0,01 °C); uint8 Wechselbedarf %, Stärke %, Richtung (Bit 0–1 Lüfter 1, Bit 2–3 Lüfter 2: 0 aus, 1 Zuluft, 2 Abluft), Luftstrom % |
+| `phasen` | 16 Byte je Phase, 1440 Sätze | uint32 Ende (s seit dem Start, vergleichbar mit `jetzt`); uint16 Dauer (0,1 s, 0 = unbekannt); int16 WRG (0,1 %), Zuluft, Außenluft, Raum (0,01 °C, Mittel der Phase); uint8 Lüfter (1/2), Richtung (1 Zuluft, 2 Abluft) |
+| `funk` | 6 Byte, alle 5 min, 288 Sätze | int8 Signal (dBm, 0 = unbekannt); uint8 Linkqualität, Router-Nachbarn, Sendewiederholungen %, Kanal belegt %, frei |
+
+Unbekannt: −32768 (int16), 255 (uint8). Neue Felder kommen nur hinten dazu und erhöhen `format`; wer liest, geht
+mit `satz` weiter und übergeht, was er nicht kennt.
 
 ## Meldungsrate und Recorder
 
-Ein Twin-Knoten mit Raumsensor meldet etwa 450–500 Zustandsänderungen je Stunde (NTC und Raumlogik als
-5-min-Mittel, Lüfterstärke als Sollwert). Wer die Datenbank weiter entlasten will, nimmt Diagnosen und „Richtung
-Lüfter 1/2“ im Recorder aus.
+Ein Twin-Knoten mit Raumsensor meldet ab 2.11.0 geschätzt 175 Zustandsänderungen je Stunde (bis 2.10.2 gemessen
+rund 480). Den größten Teil machen Raumtemperatur, Luftfeuchte, die Raumlogik (5-min-Mittel) und die 10-min-Werte aus.
+
+Nach dem Update von 2.10.x auf 2.11.0 bleiben die entfallenen Entitäten in Home Assistant als „nicht mehr
+bereitgestellt“ stehen (Lüfter x innen/außen, Letzte Phase, Letzter Zyklus, Wechselbedarf, Luftstrom, Richtung Lüfter
+x, WRG Lüfter x letzte Phase/Zuluft/Abluft/Außenluft, Thread Router-Nachbarn/Sendewiederholungen/Kanal belegt). Ihr
+Verlauf bleibt, bis sie gelöscht werden.
 
 ## Vorrang eigener Automationen
 

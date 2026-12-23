@@ -36,7 +36,7 @@ esphome:
   name_add_mac_suffix: ${mac_suffix}   # eine Firmware für alle: Name bekommt die letzten 6 Stellen der MAC
   project:
     name: eigenbau.luefterknoten
-    version: "2.10.2"
+    version: "2.11.0"
   includes:
     - common/thread_diag.h       # Thread-Funkstrecke (bester Nachbar) für die Diagnose
 
@@ -96,7 +96,7 @@ interval:
   - interval: 60s
     then:
       # Allein in einer eigenen Partition (vom Border Router abgeschnitten): nach 3 min neu anmelden.
-      # Sonst hilft erst der Neustart nach 15 min ohne Home Assistant (api: reboot_timeout).
+      # Sonst hilft erst der Neustart nach 30 min ohne Home Assistant (api: reboot_timeout).
       - lambda: |-
           static uint8_t allein = 0;
           if (!thread_allein()) {
@@ -120,6 +120,9 @@ interval:
 
 api:
   id: api_server
+  # so lange ohne Verbindung zu Home Assistant, dann Neustart (ab 2.11.0 30 statt 15 min: der Neustart leert den
+  # Diagnosepuffer, siehe common/diagnose.yaml)
+  reboot_timeout: 30min
   encryption:
     key: !secret api_key
   # Werte, die der Knoten nicht selbst misst (ab 2.10.0). Home Assistant (die Lüftungs-Integration oder eine
@@ -215,10 +218,9 @@ output:
 # Abgleich je Fühler über die Zahlen "NTC x Abgleich" in Home Assistant (common/steuerung.yaml).
 # Ab 2.9.2 je Fühler drei Stufen: der Messwert (alle 2 s, Median aus 5, Abgleich; intern), daraus die
 # Steuerung (wie bis 2.9.1 bei Änderung >= 0,2 K, sonst jede Minute; intern, id luefterX_innen/aussen) und
-# getrennt davon Home Assistant (30-s-Mittel, dann bei Änderung >= 0,1 K, sonst alle 5 min). Die Entitäten in
-# Home Assistant ("Lüfter 1 innen" …) behalten Namen und IDs. Die Fühler schwanken mit jeder Phase um mehrere K,
-# deshalb kommt trotz Mittel fast jede halbe Minute ein neuer Wert (~120/h je Fühler, gemessen an D 4);
-# die Auswertung je Phase steht in den Sensoren "WRG Lüfter …" (common/steuerung.yaml).
+# getrennt davon Home Assistant. Ab 2.11.0 meldet der Knoten je Fühler Minimum und Maximum über 10 min aus den
+# Messwerten: die Fühler schwanken mit jeder Phase um mehrere K, die Spanne sagt mehr als ein Mittel. Die
+# Livewerte gibt es über die Aktion "diagnose" (common/diagnose.yaml).
 sensor:
   - platform: adc
     id: ntc1_spannung
@@ -261,11 +263,22 @@ sensor:
       - or:
           - delta: 0.2
           - throttle: 60s
-  - platform: copy               # an Home Assistant (ab 2.9.3): 5-min-Mittel (2.9.2: 30 s + 0,1 K)
+  - platform: copy
     source_id: ntc1_temperatur
-    name: "Lüfter 1 innen"
+    name: "Lüfter 1 innen Minimum 10 min"
     filters:
-      - throttle_average: 300s   # schwingt mit jeder Phase um mehrere K: Mittel über ~3 Zyklen
+      - min:                     # 300 Messwerte im 2-s-Takt
+          window_size: 300
+          send_every: 300
+          send_first_at: 300
+  - platform: copy
+    source_id: ntc1_temperatur
+    name: "Lüfter 1 innen Maximum 10 min"
+    filters:
+      - max:                     # 300 Messwerte im 2-s-Takt
+          window_size: 300
+          send_every: 300
+          send_first_at: 300
 
   - platform: adc
     id: ntc2_spannung
@@ -307,11 +320,22 @@ sensor:
       - or:
           - delta: 0.2
           - throttle: 60s
-  - platform: copy               # an Home Assistant (ab 2.9.3): 5-min-Mittel (2.9.2: 30 s + 0,1 K)
+  - platform: copy
     source_id: ntc2_temperatur
-    name: "Lüfter 1 außen"
+    name: "Lüfter 1 außen Minimum 10 min"
     filters:
-      - throttle_average: 300s   # schwingt mit jeder Phase um mehrere K: Mittel über ~3 Zyklen
+      - min:                     # 300 Messwerte im 2-s-Takt
+          window_size: 300
+          send_every: 300
+          send_first_at: 300
+  - platform: copy
+    source_id: ntc2_temperatur
+    name: "Lüfter 1 außen Maximum 10 min"
+    filters:
+      - max:                     # 300 Messwerte im 2-s-Takt
+          window_size: 300
+          send_every: 300
+          send_first_at: 300
 
   - platform: adc
     id: ntc3_spannung
@@ -353,12 +377,24 @@ sensor:
       - or:
           - delta: 0.2
           - throttle: 60s
-  - platform: copy               # an Home Assistant (ab 2.9.3): 5-min-Mittel (2.9.2: 30 s + 0,1 K)
+  - platform: copy
     source_id: ntc3_temperatur
-    name: "Lüfter 2 innen"
+    name: "Lüfter 2 innen Minimum 10 min"
     internal: ${ (geraetetyp | default('')) | lower != 'twin' }
     filters:
-      - throttle_average: 300s   # schwingt mit jeder Phase um mehrere K: Mittel über ~3 Zyklen
+      - min:                     # 300 Messwerte im 2-s-Takt
+          window_size: 300
+          send_every: 300
+          send_first_at: 300
+  - platform: copy
+    source_id: ntc3_temperatur
+    name: "Lüfter 2 innen Maximum 10 min"
+    internal: ${ (geraetetyp | default('')) | lower != 'twin' }
+    filters:
+      - max:                     # 300 Messwerte im 2-s-Takt
+          window_size: 300
+          send_every: 300
+          send_first_at: 300
 
   - platform: adc
     id: ntc4_spannung
@@ -400,12 +436,24 @@ sensor:
       - or:
           - delta: 0.2
           - throttle: 60s
-  - platform: copy               # an Home Assistant (ab 2.9.3): 5-min-Mittel (2.9.2: 30 s + 0,1 K)
+  - platform: copy
     source_id: ntc4_temperatur
-    name: "Lüfter 2 außen"
+    name: "Lüfter 2 außen Minimum 10 min"
     internal: ${ (geraetetyp | default('')) | lower != 'twin' }
     filters:
-      - throttle_average: 300s   # schwingt mit jeder Phase um mehrere K: Mittel über ~3 Zyklen
+      - min:                     # 300 Messwerte im 2-s-Takt
+          window_size: 300
+          send_every: 300
+          send_first_at: 300
+  - platform: copy
+    source_id: ntc4_temperatur
+    name: "Lüfter 2 außen Maximum 10 min"
+    internal: ${ (geraetetyp | default('')) | lower != 'twin' }
+    filters:
+      - max:                     # 300 Messwerte im 2-s-Takt
+          window_size: 300
+          send_every: 300
+          send_first_at: 300
 
   # Thread-Funkstrecke. Zähler seit dem Start (intern), daraus Anteile je 5 Minuten.
   - platform: openthread_info
@@ -429,6 +477,7 @@ sensor:
       name: "Thread Anmeldeversuche"
       update_interval: 60s
   - platform: template
+    id: thread_signal
     name: "Thread Signal"                # mittlere RSSI des besten Router-Nachbarn bzw. Parents
     unit_of_measurement: "dBm"
     device_class: signal_strength
@@ -438,6 +487,7 @@ sensor:
     update_interval: 60s
     lambda: return thread_nachbar().rssi;
   - platform: template
+    id: thread_linkqualitaet
     name: "Thread Linkqualität"          # 3: > 20 dB Reserve, 2: > 10 dB, 1: > 2 dB, 0: darunter
     state_class: measurement
     accuracy_decimals: 0
@@ -445,7 +495,9 @@ sensor:
     update_interval: 60s
     lambda: return thread_nachbar().lq;
   - platform: template
+    id: thread_router
     name: "Thread Router-Nachbarn"
+    internal: true                       # ab 2.11.0 nur im Diagnosepuffer
     state_class: measurement
     accuracy_decimals: 0
     entity_category: diagnostic
@@ -456,6 +508,7 @@ sensor:
   - platform: template
     id: thread_wiederholungen
     name: "Thread Sendewiederholungen"   # Wiederholungen je Sendung, letzte 5 min
+    internal: true                       # ab 2.11.0 nur im Diagnosepuffer
     unit_of_measurement: "%"
     state_class: measurement
     accuracy_decimals: 0
@@ -472,6 +525,7 @@ sensor:
   - platform: template
     id: thread_kanal_belegt
     name: "Thread Kanal belegt"          # Sendungen, bei denen der Kanal belegt war (CCA), letzte 5 min
+    internal: true                       # ab 2.11.0 nur im Diagnosepuffer
     unit_of_measurement: "%"
     state_class: measurement
     accuracy_decimals: 0

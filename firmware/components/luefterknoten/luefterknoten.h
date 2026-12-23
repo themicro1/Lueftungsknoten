@@ -11,6 +11,7 @@
 #include "esphome/components/output/binary_output.h"
 #include "esphome/components/output/float_output.h"
 #include "esphome/components/sensor/sensor.h"
+#include "diagnose.h"
 #include "raumlogik.h"
 
 namespace esphome {
@@ -233,6 +234,7 @@ class LuefterKnoten : public Component, public uart::UARTDevice {
   float get_balance() const { return this->balance_; }
   uint8_t get_member_count() const { return this->member_count_; }
   uint8_t get_coordinator() const { return this->coordinator_; }
+  uint8_t get_fan_count() const { return this->fan_count_; }
   uint8_t get_address() const { return this->address_; }
   bool is_configured() const { return this->address_ != 0; }
   bool has_fault() const { return this->fault_; }
@@ -288,6 +290,16 @@ class LuefterKnoten : public Component, public uart::UARTDevice {
   // Lüfter nach derselben Regel: NAN, solange in den 24 h weniger als WRG_DAY_MIN_S eingeschwungener Betrieb liegt.
   float get_wrg_day(uint8_t fan) const { return fan < 2 ? this->wrg_[fan].day : NAN; }
   uint32_t get_wrg_day_seq() const { return this->wrg_day_seq_; }
+  // 10-min-Mittel für die Langzeitstatistik (ab 2.11.0), aufeinanderfolgende Abschnitte: Wärmebereitstellungsgrad je
+  // Lüfter (nach Dauer gewichtet) und Phasendauer (s, wie "Letzte Phase"). NAN, wenn in den 10 min keine Phase
+  // ausgewertet wurde. Der Zähler steigt alle 10 min.
+  float get_wrg_mean10(uint8_t fan) const { return fan < 2 ? this->wrg_[fan].mean10 : NAN; }
+  float get_phase_mean10() const { return this->phase_mean10_; }
+  uint32_t get_mean10_seq() const { return this->mean10_seq_; }
+  // Diagnosepuffer (ab 2.11.0), gelesen über die Aktion "diagnose"
+  const Diagnose &diagnose() const { return this->diag_; }
+  // Thread-Werte kommen alle 5 min aus common/diagnose.yaml
+  void add_diag_radio(float rssi, float lq, float neighbors, float retries, float cca);
 
   // Wechselbedarf des Knotens in % (Mittel der ausgewerteten Lüfter, sonst nach Zeit), NAN = läuft nicht
   float get_switch_need() const;
@@ -609,6 +621,10 @@ class LuefterKnoten : public Component, public uart::UARTDevice {
     float day_num[WRG_BINS]{};         // Summe Grad × Sekunden je Abschnitt
     float day_den[WRG_BINS]{};         // Summe Sekunden je Abschnitt
     float day{NAN};
+    float m10_num{0.0f}, m10_den{0.0f};  // laufender 10-min-Abschnitt
+    float mean10{NAN};
+    bool diag_pending{false};  // ausgewertete Zuluftphase, Satz folgt beim nächsten Anlauf (mit der Dauer)
+    DiagPhase diag{};
   };
   WrgFan wrg_[2];
   sensor::Sensor *room_temp_{nullptr};
@@ -625,6 +641,15 @@ class LuefterKnoten : public Component, public uart::UARTDevice {
   uint16_t wrg_bin_settled_s_[WRG_BINS]{};  // eingeschwungener Wechselbetrieb je Abschnitt (s)
   uint32_t wrg_seq_start_{0};   // Beginn des laufenden Wechselbetriebs (nach Start, Abtauen, fester Richtung, Aus)
   uint32_t wrg_run_start_{0};   // Beginn des laufenden Laufs
+  static constexpr uint32_t MEAN10_MS = 600000;
+  uint32_t mean10_start_{0};
+  uint32_t mean10_seq_{0};
+  float phase_sum10_{0.0f};
+  uint16_t phase_n10_{0};
+  float phase_mean10_{NAN};
+  Diagnose diag_;
+  void update_diag_(uint32_t now);
+  void record_phase_(uint32_t now, float seconds);  // seconds NAN = Folge unterbrochen, Dauer unbekannt
   void update_wrg_(uint32_t now);
   void begin_wrg_(uint32_t now);
   void finish_wrg_(bool full);
