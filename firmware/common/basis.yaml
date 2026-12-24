@@ -42,7 +42,7 @@ esphome:
   name_add_mac_suffix: ${mac_suffix}   # eine Firmware für alle: Name bekommt die letzten 6 Stellen der MAC
   project:
     name: eigenbau.luefterknoten
-    version: "2.12.0"
+    version: "2.12.1"
   includes:
     - common/thread_diag.h       # Thread-Funkstrecke (bester Nachbar) für die Diagnose
 

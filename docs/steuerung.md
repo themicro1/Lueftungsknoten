@@ -175,7 +175,8 @@ Auswahl „Feuchte-Boost“: Aus / Nur Automatik / Immer.
   denselben Regeln.
 - **Lange Phasen:** ohne Anwesenheit und über „Lange Phasen ab Feuchte“ (75 %, aus 5 Punkte darunter).
 - **Entzug:** Wird die Raumlogik nicht mehr erlaubt (Betriebsart, Auswahl), nimmt sie nur ihren eigenen Boost
-  zurück. Endet der Boost nach 8 h und ist es noch feucht, startet sie ihn neu.
+  zurück. Endet der Boost nach 8 h und ist es noch feucht, startet sie ihn neu;
+  lange Phasen laufen dann weiter, und das Fenstertrocknen ist wieder frei (ab 2.12.1).
 
 ### Beschlagschutz eines Fensters
 

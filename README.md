@@ -22,7 +22,7 @@ Die Home-Assistant-Integration für die Knoten entsteht in einem eigenen Reposit
 
 | Teil | Stand |
 |---|---|
-| Firmware | **2.12.0** – eine Datei für alle Knoten, Einrichtung über die Home-Assistant-Integration, Diagnose auf Abruf, Raumlogik auf dem Knoten ([CHANGELOG](CHANGELOG.md)) |
+| Firmware | **2.12.1** – eine Datei für alle Knoten, Einrichtung über die Home-Assistant-Integration, Diagnose auf Abruf, Raumlogik auf dem Knoten ([CHANGELOG](CHANGELOG.md)) |
 | Platine | Prototypen in Betrieb; die gebaute Revision braucht 7 Nacharbeiten vor dem ersten Einschalten ([platine/README.md](platine/README.md)) |
 | Gehäuse | v2 für die 100 × 100-mm-Platine |
 | Betrieb | erster Twin-Knoten im Dauerbetrieb, weitere Knoten in Inbetriebnahme |

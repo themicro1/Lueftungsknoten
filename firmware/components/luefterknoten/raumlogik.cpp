@@ -135,6 +135,10 @@ RaumAusgang Raumlogik::tick(uint32_t now, const RaumEingang &in) {
     this->ende_offen_ = false;
   }
   this->boost_erlaubt_vorher_ = boost_erlaubt;
+  // Nach der Höchstdauer endet der Boost und startet im selben Schritt neu. Das zählt als Ende und neuer Boost, obwohl
+  // boost vorher und nachher an ist.
+  const bool boost_wechsel = boost != this->boost_vorher_ || in.boost_gekappt;
+  const bool boost_ende = (this->boost_vorher_ && !boost) || in.boost_gekappt;
 
   // ---- Fenster: Randtemperatur, Taupunktreserve, Beschlaggefahr, nass ----
   if (std::isnan(in.aussen_t) || std::isnan(in.temperatur))
@@ -171,7 +175,7 @@ RaumAusgang Raumlogik::tick(uint32_t now, const RaumEingang &in) {
   }
 
   // Trocknen höchstens trocknen_max_h je nassem Fenster; neu nach jedem Boost oder wenn das Fenster trocken war
-  if ((this->boost_vorher_ && !boost) || !this->nass_) {
+  if (boost_ende || !this->nass_) {
     this->timer_laeuft_ = false;
     this->ausgeschoepft_ = false;
   }
@@ -199,7 +203,7 @@ RaumAusgang Raumlogik::tick(uint32_t now, const RaumEingang &in) {
     bool lange = !jemand && (nach_duschen || fenster);
     // nur bei einer Änderung setzen (oder wenn der Boost wechselt: der Knoten beendet die langen Phasen mit dem
     // Boost), damit ein Schalten von Hand bis zur nächsten Änderung gilt
-    if (this->lange_letzt_ != static_cast<int8_t>(lange) || boost != this->boost_vorher_) {
+    if (this->lange_letzt_ != static_cast<int8_t>(lange) || boost_wechsel) {
       out.lange_setzen = true;
       out.lange = lange;
       this->lange_letzt_ = static_cast<int8_t>(lange);

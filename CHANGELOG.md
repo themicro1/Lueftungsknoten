@@ -1,5 +1,11 @@
 # Changelog Firmware
 
+## 2.12.1
+- Behoben: Endet ein Feuchte-Boost nach der Höchstdauer (8 h) und startet wegen hoher Feuchte sofort neu, ist das
+  Fenstertrocknen wieder für „Fenster trocknen höchstens“ (3 h) frei, und laufende lange Phasen laufen weiter. Bisher
+  blieb das Trocknen gesperrt, und lange Phasen gingen beim Neustart verloren.
+- Entitäten, Einstellungen und Busprotokoll unverändert.
+
 ## 2.12.0
 - **Eine ESPHome-Datei für alle Knoten** (`lueftungsknoten.yaml`, Name mit MAC-Anhang). Was die Knoten unterscheidet,
   richtet die Integration ab 0.7.0 ein (nur Administratoren), gespeichert im Knoten: Name, Zone mit freiem Namen,
