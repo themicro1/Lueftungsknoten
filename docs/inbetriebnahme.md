@@ -7,7 +7,9 @@ Vorher: Platinen-Nacharbeiten erledigen ([../platine/README.md](../platine/READM
 1. ESPHome installieren (geprüft mit 2026.11.2), Projekt `firmware/` öffnen.
 2. `secrets.yaml` aus `secrets.example.yaml` anlegen:
    - `thread_tlv`: Home Assistant → Einstellungen → Thread → Netzwerk → „Aktiver Datensatz (TLV)“
-   - `api_key`: 32 Byte Base64 (z. B. `openssl rand -base64 32`)
+   - `api_key`: 32 Byte Base64 (z. B. `openssl rand -base64 32`). Nie den Platzhalter aus dem Repository behalten: Er ist
+     öffentlich, und wer im Netz ist, könnte damit Knoten steuern und Firmware aufspielen.
+     [Später wechseln](#api-schlüssel-wechseln)
 
 ## Erstes Flashen (USB über J9)
 
@@ -80,6 +82,46 @@ Diagnosedatei der Integration enthält alle Werte; vor einem geplanten Tausch he
 Wer Schritt 3 auslässt, muss den Gerätetyp in der Integration bestätigen; bis dahin bleiben die Lüfter aus.
 Zurück auf 2.11.x: mit der alten Gerätedatei flashen (nicht erprobt); danach Stockwerk, Adresse und Einstellungen in
 Home Assistant prüfen.
+
+## API-Schlüssel wechseln
+
+Derselbe Schlüssel sichert die Verbindung zu Home Assistant und das Aufspielen über das Netz. Beim Wechsel erwartet der
+Knoten deshalb noch den alten Schlüssel, während die neue Firmware schon den neuen enthält. Dafür gibt es in ESPHome
+`old_key` (Konfiguration geprüft mit 2026.12.2, am Gerät noch nicht erprobt): Lehnt der Knoten den neuen Schlüssel ab,
+versucht ESPHome es mit dem alten.
+
+1. Neuen Schlüssel erzeugen und im Passwortspeicher ablegen: `openssl rand -base64 32`, unter Windows in der PowerShell:
+
+   ```powershell
+   $b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)
+   ```
+
+2. In `secrets.yaml` den bisherigen Wert von `api_key` als `api_key_alt` eintragen, dann bei `api_key` den neuen.
+   `thread_tlv` bleibt unverändert.
+3. Am Ende von `lueftungsknoten.yaml` ergänzen (die Warnung „Found and merged multiple configurations for ota“ ist
+   dabei normal):
+
+   ```yaml
+   ota:
+     - platform: esphome
+       encryption:
+         old_key: !secret api_key_alt
+   ```
+
+4. Jeden Knoten **einzeln mit Zielangabe** aufspielen: im Device Builder „Installieren“ → „Erweiterte Optionen“ →
+   „Geräte-IP oder Hostname“, z. B. `lueftung-bb3884.local`, oder mit `esphome run lueftungsknoten.yaml --device …`.
+   Nicht über „Installieren“ der Integration: Sie bricht ab, solange Home Assistant noch den alten Schlüssel benutzt,
+   und bietet ohne neue Versionsnummer ohnehin nichts an.
+5. Home Assistant meldet danach beim ESPHome-Eintrag des Knotens, dass eine neue Anmeldung nötig ist. Dort den neuen
+   Schlüssel eintragen. Entitäten und Einstellungen bleiben erhalten. Bis dahin lüftet der Knoten selbstständig weiter;
+   ohne Verbindung startet er nach 30 min neu.
+6. Erst wenn **alle** Knoten den neuen Schlüssel haben: den Block aus Schritt 3 und `api_key_alt` wieder entfernen.
+
+Ein Knoten, der beim Wechsel fehlt, behält den alten Schlüssel. Er braucht dann `old_key` noch einmal oder wird per USB
+geflasht; dort spielt der Schlüssel keine Rolle. Wer eigene Gerätedateien nutzt (Umstieg von 2.11.x), ergänzt den Block
+aus Schritt 3 auch dort.
+
+Schlägt das Aufspielen fehl, läuft der Knoten mit alter Firmware und altem Schlüssel weiter.
 
 ## Bundle (`.esphomebundle.tar.gz`)
 
