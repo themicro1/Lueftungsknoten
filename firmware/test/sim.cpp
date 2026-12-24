@@ -2111,6 +2111,30 @@ int test_raum() {
     L.schritt(400);
     f += pruefe(L.grund == "Beschlagschutz", "Anwesenheit unbekannt: nur Beschlagschutz, kein Trocknen");
   }
+  printf("\n== Raumlogik: Höchstdauer des Boosts bei nassem Fenster (21 °C 65 %%), lange Phasen ab 75 und ab 60 %%\n");
+  for (float ab : {75.0f, 60.0f}) {
+    RaumLauf L;
+    L.r.cfg.boost_vorrang = VORRANG_IMMER;
+    L.r.cfg.fenster_vorrang = VORRANG_IMMER;
+    L.r.cfg.sehr_hoch = ab;
+    L.boost_max = 8 * 3600000u;
+    L.in.temperatur = 21.0f;
+    L.in.feuchte = 72.0f;
+    L.in.aussen_t = -4.0f;
+    L.in.aussen_tp = -6.0f;
+    L.in.anwesend = ANW_NEIN;
+    L.schritt(60);
+    L.in.feuchte = 65.0f;
+    L.schritt(4 * 3600);
+    f += pruefe(L.boost && L.r.ausgeschoepft(), "nach 4 h: Boost läuft, Fenstertrocknen ausgeschöpft");
+    f += pruefe(L.lange == (ab < 65.0f), ab < 65.0f ? "ab 60 %: lange Phasen laufen weiter" : "ab 75 %: keine langen Phasen");
+    uint32_t seit = L.boost_seit;
+    L.schritt(4 * 3600);
+    f += pruefe(L.boost && L.boost_seit != seit, "nach 8 h: Boost neu gestartet");
+    f += pruefe(L.lange && !L.r.ausgeschoepft(), "nach dem Neustart: Fenstertrocknen wieder frei, lange Phasen an");
+    L.schritt(3 * 3600);
+    f += pruefe(L.r.ausgeschoepft() && L.lange == (ab < 65.0f), "3 h später: Fenstertrocknen wieder ausgeschöpft");
+  }
   printf("\n== Raumlogik: Vorrang aus (Standard): greift nirgends ein\n");
   {
     RaumLauf L;
